@@ -149,6 +149,7 @@ details .acts #vs{grid-column:span 2}
 <div id="v1"><div class="acts" id="gbar" style="margin-bottom:10px"><button class="btn" id="nf" aria-pressed="false">篩選無例句的單字</button><button class="btn" id="gb" hidden>幫缺少的單字補上例句</button><span class="st" id="gs"></span><label class="pgl">顯示 <select id="pg" aria-label="每次顯示數量"><option value="5">5 個</option><option value="10">10 個</option><option value="25">25 個</option><option value="50">50 個</option><option value="100" selected>100 個</option><option value="200">200 個</option><option value="500">500 個</option><option value="100000">全部</option></select></label></div><ul id="list"></ul><button class="btn more" id="more" hidden>顯示更多</button></div>
 <div id="v2" hidden></div><div id="v3" hidden></div>
 <details><summary>備份與管理</summary><div class="acts">
+<button class="btn pri" id="cb" style="grid-column:1/-1">備份到雲端（iCloud／雲端硬碟）</button>
 <button class="btn" id="xj">匯出備份（含語音）</button>
 <button class="btn" id="ij">匯入備份</button>
 <button class="btn" id="xc">匯出 CSV</button>
@@ -156,7 +157,7 @@ details .acts #vs{grid-column:span 2}
 <button class="btn danger" id="rs">還原原始牌組</button>
 <label class="vsl" for="vs">發音聲音（系統發音用）</label><select id="vs" aria-label="發音聲音"><option value="">自動（建議）</option></select>
 <input type="file" id="fia" multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.zip,application/zip" hidden>
-<div class="st" style="flex-basis:100%"><span id="ac"></span><br>批次匯入：檔名請用單字編號或單字本身（例如 1222.mp3、attire.mp3），也可以直接選一個 .zip。</div>
+<div class="st" style="flex-basis:100%"><span id="ac"></span><br><span id="lb"></span><br>批次匯入：檔名請用單字編號或單字本身（例如 1222.mp3、attire.mp3），也可以直接選一個 .zip。</div>
 <input type="file" id="fj" accept=".json,application/json" hidden></div></details>
 <footer class="au">Author：Len</footer>
 </div>
@@ -408,8 +409,21 @@ $('#del').onclick=async()=>{
  if(tab===2)startStudy(false);fillDecks();render();$('#dlg').close();toast('已刪除');
 };
 /* backup */
-async function save(filename,data){const d=window.claude&&await claude.use('downloads').catch(()=>null);if(!d){toast('這個環境無法下載檔案');return}try{await d.save({filename,data});toast('已準備好檔案')}catch(e){if(e&&e.code!=='declined')toast('無法儲存檔案')}}
-$('#xj').onclick=async()=>{toast('正在整理備份…');const audio={};for(const c of cards)if(c.a){const b=await getAudio(c.id);if(b)audio[c.id]=await blobData(b)}save('toeic-backup.json',JSON.stringify({v:1,cards,audio,decks:customDecks,order:deckOrder,wrong:wrongBook,hist}))};
+const markBk=n=>{if(/backup/.test(n)){lsSet('lastBk',Date.now());lsSet('bkSnooze',0);updBm()}};
+async function buildBk(){const audio={};for(const c of cards)if(c.a){const b=await getAudio(c.id);if(b)audio[c.id]=await blobData(b)}return JSON.stringify({v:1,cards,audio,decks:customDecks,order:deckOrder,wrong:wrongBook,hist})}
+async function cloudBk(){
+ toast('正在整理備份…');
+ const d=new Date(),z=n=>String(n).padStart(2,'0'),name=`toeic-backup-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.json`;
+ const data=await buildBk();
+ try{
+  const f=new File([data],name,{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'多益單字本備份'});markBk(name);toast('備份完成');return}
+ }catch(e){if(e&&e.name==='AbortError')return}
+ await save(name,data);
+}
+async function save(filename,data){const d=window.claude&&await claude.use('downloads').catch(()=>null);if(!d){toast('這個環境無法下載檔案');return}try{await d.save({filename,data});markBk(filename);toast('已準備好檔案')}catch(e){if(e&&e.code!=='declined')toast('無法儲存檔案')}}
+$('#xj').onclick=async()=>{toast('正在整理備份…');save('toeic-backup.json',await buildBk())};
+$('#cb').onclick=cloudBk;
 $('#xc').onclick=()=>{const e=s=>'"'+String(s).replace(/"/g,'""')+'"';save('toeic-cards.csv','\ufeff'+'單字,解釋,例句,主題,有語音,標註\n'+cards.map(c=>[e(c.f),e(c.b),e(c.ex||''),e(c.d),c.a?'是':'否',c.m?'是':'否'].join(',')).join('\n'))};
 $('#ij').onclick=()=>$('#fj').click();
 $('#fj').onchange=async e=>{
@@ -506,11 +520,15 @@ $('#list').addEventListener('click',async e=>{
 let wrongBook={},hist=[],hiSel=0,pos={};
 function savePos(){lsSet('pos',pos);tx('meta',m=>m.put(pos,'pos')).catch(()=>{})}
 function setPos(m,id){if(!id)return;const o=pos[m];if(o&&o.id===id&&o.sel===sel)return;pos[m]={id,sel,t:Date.now()};savePos();updBm()}
+const hasUser=()=>cards.some(c=>c.m||c.id>1e9)||Object.keys(wrongBook).length>0||hist.length>0||customDecks.length>0;
 function updBm(){
  const el=$('#bm');if(!el)return;
- const mk=(m,l)=>{const o=pos[m],c=o&&cards.find(x=>x.id===o.id);return c?`<button data-bm="${m}">${l}：${esc(c.f)}${o.sel?'（'+esc(o.sel)+'）':''}</button>`:''};
- const h=mk('s','複習')+mk('b','瀏覽');
- el.hidden=true;saveSoon();
+ const lb=lsGet('lastBk'),days=lb?Math.floor((Date.now()-lb)/864e5):null;
+ const lbEl=$('#lb');if(lbEl)lbEl.textContent=lb?'上次備份：'+fmtT(lb):'尚未備份過';
+ const need=hasUser()&&(lb==null||days>=7)&&Date.now()>(lsGet('bkSnooze')||0)&&tab!==3;
+ el.hidden=!need;
+ if(need)el.innerHTML=`<span class="lb">⚠ ${lb?days+' 天沒備份了':'還沒備份過'}，資料只存在這支手機</span><button data-bk="go">備份到雲端</button><button data-bk="later">明天再說</button>`;
+ saveSoon();
 }
 function restorePos(m){
  const o=pos[m];if(!o)return;
@@ -522,7 +540,7 @@ function restorePos(m){
  const r=document.querySelector(`#list [data-id="${o.id}"]`);
  if(r){r.scrollIntoView({block:'start'});window.scrollBy(0,-12);r.classList.add('flash');const c=cards.find(x=>x.id===o.id);toast('已回到：'+c.f)}
 }
-$('#bm').onclick=e=>{const b=e.target.closest('[data-bm]');if(b)restorePos(b.dataset.bm)};
+$('#bm').onclick=e=>{const k=e.target.closest('[data-bk]');if(k){if(k.dataset.bk==='go')cloudBk();else{lsSet('bkSnooze',Date.now()+864e5);updBm()}}};
 let appRestored=false,saveT=0;
 
 function saveState(){
@@ -552,6 +570,7 @@ function applyState(){
  appRestored=true;saveState();
 }
 addEventListener('scroll',saveSoon,{passive:true});
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 addEventListener('pagehide',saveState);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveState()});
 $('#q').addEventListener('input',saveSoon);
