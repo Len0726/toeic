@@ -216,7 +216,7 @@ async function init0(){
  $('#nodb').hidden=!!db;
  if(db&&await get('meta','seeded'))cards=await new Promise(ok=>{const r=db.transaction('cards').objectStore('cards').getAll();r.onsuccess=()=>ok(r.result)});
  else await seed();
- await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||lsGet('wrong')||{};hist=(db&&await get('meta','hist'))||lsGet('hist')||[];pos=(db&&await get('meta','pos'))||lsGet('pos')||{};sortC();fillDecks();render();
+ await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||lsGet('wrong')||{};hist=(db&&await get('meta','hist'))||lsGet('hist')||[];pos=(db&&await get('meta','pos'))||lsGet('pos')||{};sortC();fillDecks();render();applyState();
 }
 const allDecks=()=>{const ds=[...new Set(cards.map(c=>c.d).concat(customDecks))].sort(),pos=new Map(deckOrder.map((d,i)=>[d,i]));return ds.sort((a,b)=>{const pa=pos.has(a)?pos.get(a):1e9,pb=pos.has(b)?pos.get(b):1e9;return pa-pb||(a<b?-1:a>b?1:0)})};
 function fillDecks(){
@@ -338,7 +338,7 @@ function startStudy(shuf){st.sig=sig();st.o=filt().map(c=>c.id);if(shuf)for(let 
 function renderStudy(){
  const c=cards.find(x=>x.id===st.o[st.i]);
  if(!c){$('#v2').innerHTML='<div class="empty">目前沒有可複習的單字。</div>';return}
- if(st.i>0)setPos('s',c.id);
+ if(st.i>0)setPos('s',c.id);saveSoon();
  $('#v2').innerHTML=`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
 }
 const go=d=>{if(!st.o.length)return;st.i=(st.i+d+st.o.length)%st.o.length;st.f=false;renderStudy()};
@@ -430,7 +430,7 @@ async function init(){
  try{await init0()}catch(e){
   db=null;$('#nodb').hidden=false;cards=SEED.map(c=>({...c}));customDecks=[];deckOrder=[];mem={};
   try{for(const k in AUD)mem[k]=toBlob(AUD[k])}catch(e2){}
-  sortC();fillDecks();render();toast('這個瀏覽模式無法儲存資料，目前以暫存模式開啟');
+  sortC();fillDecks();render();applyState();toast('這個瀏覽模式無法儲存資料，目前以暫存模式開啟');
  }
 }
 /* examples */
@@ -510,7 +510,7 @@ function updBm(){
  const el=$('#bm');if(!el)return;
  const mk=(m,l)=>{const o=pos[m],c=o&&cards.find(x=>x.id===o.id);return c?`<button data-bm="${m}">${l}：${esc(c.f)}${o.sel?'（'+esc(o.sel)+'）':''}</button>`:''};
  const h=mk('s','複習')+mk('b','瀏覽');
- el.hidden=!h||tab===3;if(h)el.innerHTML='<span class="lb">📍 回到上次位置</span>'+h;
+ el.hidden=true;saveSoon();
 }
 function restorePos(m){
  const o=pos[m];if(!o)return;
@@ -523,6 +523,38 @@ function restorePos(m){
  if(r){r.scrollIntoView({block:'start'});window.scrollBy(0,-12);r.classList.add('flash');const c=cards.find(x=>x.id===o.id);toast('已回到：'+c.f)}
 }
 $('#bm').onclick=e=>{const b=e.target.closest('[data-bm]');if(b)restorePos(b.dataset.bm)};
+let appRestored=false,saveT=0;
+
+function saveState(){
+ if(!appRestored)return;
+ try{
+  const o={tab,sel,q,onlyM,noEx,shown,pageSize,y:Math.round(window.scrollY||0),t:Date.now()};
+  if(tab===1){for(const r of document.querySelectorAll('#list .row[data-id]')){const b=r.getBoundingClientRect();if(b.bottom>0){o.top=+r.dataset.id;o.off=Math.round(b.top);break}}}
+  if(tab===2&&st.o.length)o.sid=st.o[st.i];
+  lsSet('state',o);
+ }catch(e){}
+}
+function saveSoon(){clearTimeout(saveT);saveT=setTimeout(saveState,150)}
+function applyState(){
+ const o=lsGet('state');
+ if(o&&typeof o==='object'){
+  try{
+   q=o.q||'';$('#q').value=q;onlyM=!!o.onlyM;noEx=!!o.noEx;
+   pageSize=+o.pageSize||pageSize;if($('#pg'))$('#pg').value=String(pageSize);shown=Math.max(pageSize,+o.shown||pageSize);
+   sel=o.sel&&allDecks().includes(o.sel)?o.sel:'';fillDecks();
+   const t=+o.tab||1;
+   if(t===2){startStudy(false);const i=st.o.indexOf(o.sid);if(i>=0)st.i=i;tab=2;render()}
+   else{tab=t;render();
+    if(t===1){const r=o.top&&document.querySelector(`#list [data-id="${o.top}"]`);
+     if(r){r.scrollIntoView({block:'start'});window.scrollBy(0,-(o.off||0))}else window.scrollTo(0,o.y||0)}}
+  }catch(e){}
+ }
+ appRestored=true;saveState();
+}
+addEventListener('scroll',saveSoon,{passive:true});
+addEventListener('pagehide',saveState);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveState()});
+$('#q').addEventListener('input',saveSoon);
 let bmT=0;addEventListener('scroll',()=>{
  if(tab!==1)return;clearTimeout(bmT);bmT=setTimeout(()=>{
   if((window.scrollY||document.documentElement.scrollTop)<150)return;
