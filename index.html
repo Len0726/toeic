@@ -194,8 +194,8 @@ let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('
 const isU=c=>c.id>1e6;
 const sortC=()=>cards.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:isU(a)!==isU(b)?(isU(a)?-1:1):isU(a)?b.id-a.id:a.id-b.id);
 async function seed(){
- cards=SEED.map(c=>({...c}));customDecks=[];deckOrder=[];wrongBook={};hist=[];lsSet('wrong',{});lsSet('hist',[]);mem={};resetAudio();
- if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in AUD)a.put(toBlob(AUD[k]),+k);m.delete('decks');m.delete('order');m.delete('wrong');m.delete('hist');m.put(1,'seeded')});
+ cards=SEED.map(c=>({...c}));customDecks=[];deckOrder=[];wrongBook={};hist=[];srs={};sr.sig='';lsSet('srs',{});lsSet('srsNew',null);lsSet('wrong',{});lsSet('hist',[]);mem={};resetAudio();
+ if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in AUD)a.put(toBlob(AUD[k]),+k);m.delete('decks');m.delete('order');m.delete('wrong');m.delete('hist');m.delete('srs');m.put(1,'seeded')});
  else for(const k in AUD)mem[k]=toBlob(AUD[k]);
 }
 async function mergeEx(){
@@ -215,7 +215,7 @@ async function init0(){
  $('#nodb').hidden=!!db;
  if(db&&await get('meta','seeded'))cards=await new Promise(ok=>{const r=db.transaction('cards').objectStore('cards').getAll();r.onsuccess=()=>ok(r.result)});
  else await seed();
- await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||lsGet('wrong')||{};hist=(db&&await get('meta','hist'))||lsGet('hist')||[];pos=(db&&await get('meta','pos'))||lsGet('pos')||{};sortC();fillDecks();render();applyState();
+ await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||lsGet('wrong')||{};hist=(db&&await get('meta','hist'))||lsGet('hist')||[];pos=(db&&await get('meta','pos'))||lsGet('pos')||{};srs=(db&&await get('meta','srs'))||lsGet('srs')||{};smode=lsGet('smode')||'srs';sortC();fillDecks();render();applyState();
 }
 const allDecks=()=>{const ds=[...new Set(cards.map(c=>c.d).concat(customDecks))].sort(),pos=new Map(deckOrder.map((d,i)=>[d,i]));return ds.sort((a,b)=>{const pa=pos.has(a)?pos.get(a):1e9,pb=pos.has(b)?pos.get(b):1e9;return pa-pb||(a<b?-1:a>b?1:0)})};
 function fillDecks(){
@@ -334,14 +334,59 @@ function render(){
 }
 const sig=()=>[sel,q,onlyM,noEx].join('\u0001');
 function startStudy(shuf){st.sig=sig();st.o=filt().map(c=>c.id);if(shuf)for(let i=st.o.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[st.o[i],st.o[j]]=[st.o[j],st.o[i]]}st.i=0;st.f=false}
+const INT=[1,1,3,7,14,30],NEWCAP=20;
+const dayNum=()=>{const d=new Date();return Math.floor((d.getTime()-d.getTimezoneOffset()*6e4)/864e5)};
+const saveSrs=()=>{lsSet('srs',srs);tx('meta',m=>m.put(srs,'srs')).catch(()=>{})};
+const newToday=()=>{const n=lsGet('srsNew');return n&&n.d===dayNum()?n:{d:dayNum(),n:0,x:0}};
+const srsSig=()=>sig()+'|'+dayNum()+'|'+newToday().x+'|'+cards.length;
+function srsLists(){
+ const today=dayNum(),f=filt(),nt=newToday();
+ const due=f.filter(c=>srs[c.id]&&srs[c.id].due<=today).sort((a,b)=>srs[a.id].due-srs[b.id].due);
+ const fresh=f.filter(c=>!srs[c.id]).slice(0,Math.max(0,NEWCAP+nt.x-nt.n));
+ return{due,fresh,today,nt};
+}
+function buildQueue(){const L=srsLists();sr.q=[...L.due,...L.fresh].map(c=>c.id);sr.f=false;sr.sig=srsSig()}
+function srsQuiz(id,ok){
+ const today=dayNum();let e=srs[id];
+ if(!ok){e=e||{b:0,n:0};e.b=0;e.due=today+1;e.n++;e.t=Date.now();srs[id]=e}
+ else if(e&&e.due<=today){e.b=Math.min(e.b+1,5);e.due=today+INT[e.b];e.n++;e.t=Date.now()}
+ else return;
+ saveSrs();sr.sig='';
+}
+function rate(ok){
+ const id=sr.q[0];if(!id)return;const today=dayNum();let e=srs[id];const isNew=!e;e=e||{b:0,n:0};
+ if(ok){e.b=Math.min(e.b+1,5);e.due=today+INT[e.b]}else{e.b=0;e.due=today+1}
+ e.n++;e.t=Date.now();srs[id]=e;
+ if(isNew){const n=newToday();n.n++;lsSet('srsNew',n)}
+ saveSrs();sr.q.shift();if(!ok)sr.q.push(id);sr.f=false;renderStudy();
+}
+function modeBar(){
+ let lab='今日複習';
+ if(smode==='srs'||true){const L=srsLists();lab=`今日複習（${L.due.length+L.fresh.length}）`}
+ return`<div class="ctl" style="margin:0 0 12px"><button class="btn ${smode==='srs'?'pri':''}" data-sm="srs" style="grid-column:span 3">${lab}</button><button class="btn ${smode==='all'?'pri':''}" data-sm="all" style="grid-column:span 3">全部瀏覽</button></div>`;
+}
+function renderSrs(){
+ if(sr.sig!==srsSig())buildQueue();
+ while(sr.q.length&&!cards.some(c=>c.id===sr.q[0]))sr.q.shift();
+ const c=cards.find(x=>x.id===sr.q[0]),L=srsLists(),nt=L.nt;
+ const info=`<div class="st" style="text-align:center;margin-bottom:8px">剩 ${sr.q.length} 張・今日新字 ${nt.n}/${NEWCAP+nt.x}</div>`;
+ if(!c){
+  const tm=filt().filter(x=>srs[x.id]&&srs[x.id].due===L.today+1).length,learned=Object.keys(srs).length;
+  $('#v2').innerHTML=modeBar()+`<div class="sc" style="cursor:default"><div><div class="w">今天複習完成 🎉</div><div class="m" style="margin-top:14px">明天要複習：${tm} 張<br>已開始學習：${learned} 個單字</div></div></div><div class="ctl"><button class="btn pri" id="srmore" style="grid-column:span 6">再多學 10 個新字</button></div>`;
+  return;
+ }
+ const e=srs[c.id],nb=Math.min((e?e.b:0)+1,5),days=INT[nb];
+ $('#v2').innerHTML=modeBar()+info+`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${e?'':'<small style="display:block;margin-top:4px">新字</small>'}${sr.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small style="display:block;margin-top:14px">點一下翻面，再選「會」或「不會」</small>'}</div></div>${sr.f?`<div class="ctl"><button class="btn" id="srno" style="grid-column:span 3">不會・明天再看</button><button class="btn pri" id="srok" style="grid-column:span 3">會・${days} 天後</button></div>`:''}<div class="ctl"><button class="ic" id="sp" aria-label="播放">${SPK}</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
+}
 function renderStudy(){
+ if(smode==='srs')return renderSrs();
  const c=cards.find(x=>x.id===st.o[st.i]);
- if(!c){$('#v2').innerHTML='<div class="empty">目前沒有可複習的單字。</div>';return}
+ if(!c){$('#v2').innerHTML=modeBar()+'<div class="empty">目前沒有可複習的單字。</div>';return}
  if(st.i>0)setPos('s',c.id);saveSoon();
- $('#v2').innerHTML=`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
+ $('#v2').innerHTML=modeBar()+`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
 }
 const go=d=>{if(!st.o.length)return;st.i=(st.i+d+st.o.length)%st.o.length;st.f=false;renderStudy()};
-const flip=()=>{st.f=!st.f;renderStudy();$('#sc')&&$('#sc').focus()};
+const flip=()=>{if(smode==='srs'){sr.f=!sr.f;renderStudy();$('#sc')&&$('#sc').focus();return}st.f=!st.f;renderStudy();$('#sc')&&$('#sc').focus()};
 function setTab(n){tab=n;if(n===2){const ids=new Set(cards.map(c=>c.id));if(st.sig!==sig()||!st.o.length||st.o.some(id=>!ids.has(id)))startStudy(false);else if(st.i>=st.o.length)st.i=0}render()}
 $('#t1').onclick=()=>setTab(1);$('#t2').onclick=()=>setTab(2);$('#t3').onclick=()=>setTab(3);
 $('#q').oninput=e=>{q=e.target.value;shown=pageSize;if(tab===2)startStudy(false);render()};
@@ -349,8 +394,12 @@ $('#ds').onchange=e=>{sel=e.target.value;shown=pageSize;if(tab===2)startStudy(fa
 $('#more').onclick=()=>{shown+=pageSize;render()};
 $('#pg').onchange=e=>{pageSize=+e.target.value;shown=pageSize;render()};
 $('#list').onclick=e=>{const p=e.target.closest('[data-p]'),d=e.target.closest('[data-e]'),k=e.target.closest('[data-k]');const rw=e.target.closest('.row[data-id]');if(rw)setPos('b',+rw.dataset.id);if(p){const c=cards.find(x=>x.id==p.dataset.p);play(c.id,c.f)}else if(d)openEdit(+d.dataset.e);else if(k)toggleMark(+k.dataset.k)};
-$('#v2').onclick=e=>{const c=cards.find(x=>x.id===st.o[st.i]);if(e.target.closest('#pr'))go(-1);else if(e.target.closest('#nx'))go(1);else if(e.target.closest('#sh')){startStudy(true);renderStudy()}else if(e.target.closest('#sp')){if(c)play(c.id,c.f)}else if(e.target.closest('#smk')){if(c)toggleMark(c.id)}else if(e.target.closest('#sed')){if(c)openEdit(c.id)}else if(e.target.closest('#sc'))flip()};
-document.addEventListener('keydown',e=>{if(tab!==2||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1);else if(e.key===' '&&!e.target.closest('button')){e.preventDefault();flip()}});
+$('#v2').onclick=e=>{const c=cards.find(x=>x.id===(smode==='srs'?sr.q[0]:st.o[st.i]));
+ const sm=e.target.closest('[data-sm]');if(sm){smode=sm.dataset.sm;lsSet('smode',smode);if(smode==='srs')buildQueue();renderStudy();return}
+ if(e.target.closest('#srok')){rate(true);return}if(e.target.closest('#srno')){rate(false);return}
+ if(e.target.closest('#srmore')){const n=newToday();n.x+=10;lsSet('srsNew',n);buildQueue();renderStudy();return}
+ if(e.target.closest('#pr'))go(-1);else if(e.target.closest('#nx'))go(1);else if(e.target.closest('#sh')){startStudy(true);renderStudy()}else if(e.target.closest('#sp')){if(c)play(c.id,c.f)}else if(e.target.closest('#smk')){if(c)toggleMark(c.id)}else if(e.target.closest('#sed')){if(c)openEdit(c.id)}else if(e.target.closest('#sc'))flip()};
+document.addEventListener('keydown',e=>{if(tab!==2||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(smode!=='srs'&&e.key==='ArrowRight')go(1);else if(smode!=='srs'&&e.key==='ArrowLeft')go(-1);else if(e.key===' '&&!e.target.closest('button')){e.preventDefault();flip()}});
 /* edit dialog */
 function updAud(){
  const has=pend instanceof Blob||(pend===undefined&&cur&&cur.a);
@@ -408,7 +457,7 @@ $('#del').onclick=async()=>{
 };
 /* backup */
 const markBk=n=>{if(/backup/.test(n)){lsSet('lastBk',Date.now());lsSet('bkSnooze',0);updBm()}};
-async function buildBk(){const audio={};for(const c of cards)if(c.a){const b=await getAudio(c.id);if(b)audio[c.id]=await blobData(b)}return JSON.stringify({v:1,cards,audio,decks:customDecks,order:deckOrder,wrong:wrongBook,hist})}
+async function buildBk(){const audio={};for(const c of cards)if(c.a){const b=await getAudio(c.id);if(b)audio[c.id]=await blobData(b)}return JSON.stringify({v:1,cards,audio,decks:customDecks,order:deckOrder,wrong:wrongBook,hist,srs})}
 async function cloudBk(){
  toast('正在整理備份…');
  const d=new Date(),z=n=>String(n).padStart(2,'0'),name=`toeic-backup-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}.json`;
@@ -427,8 +476,8 @@ $('#fj').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
  try{
   const j=JSON.parse(await f.text());if(!Array.isArray(j.cards))throw 0;
-  resetAudio();mem={};cards=j.cards;customDecks=Array.isArray(j.decks)?j.decks.map(String):[];deckOrder=Array.isArray(j.order)?j.order.map(String):[];const A=j.audio||{};wrongBook=j.wrong&&typeof j.wrong==='object'?j.wrong:{};hist=Array.isArray(j.hist)?j.hist.slice(0,5):[];lsSet('wrong',wrongBook);lsSet('hist',hist);
-  if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in A)a.put(dataBlob(A[k]),+k);m.put(customDecks,'decks');m.put(deckOrder,'order');m.put(wrongBook,'wrong');m.put(hist,'hist');m.put(1,'seeded')});
+  resetAudio();mem={};cards=j.cards;customDecks=Array.isArray(j.decks)?j.decks.map(String):[];deckOrder=Array.isArray(j.order)?j.order.map(String):[];const A=j.audio||{};wrongBook=j.wrong&&typeof j.wrong==='object'?j.wrong:{};hist=Array.isArray(j.hist)?j.hist.slice(0,5):[];lsSet('wrong',wrongBook);lsSet('hist',hist);srs=j.srs&&typeof j.srs==='object'?j.srs:{};lsSet('srs',srs);sr.sig='';
+  if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in A)a.put(dataBlob(A[k]),+k);m.put(customDecks,'decks');m.put(deckOrder,'order');m.put(wrongBook,'wrong');m.put(hist,'hist');m.put(srs,'srs');m.put(1,'seeded')});
   else for(const k in A)mem[k]=dataBlob(A[k]);
   sortC();fillDecks();if(tab===2)startStudy(false);render();toast('已匯入備份');
  }catch(err){toast('這不是有效的備份檔')}
@@ -514,7 +563,7 @@ $('#list').addEventListener('click',async e=>{
  try{await genBatch([c],ab)}catch(err){toast(genErr(err,ab))}render();
 });
 /* quiz */
-let wrongBook={},hist=[],hiSel=0,pos={};
+let wrongBook={},hist=[],hiSel=0,pos={},srs={},sr={q:[],f:false,sig:''},smode='srs';
 function savePos(){lsSet('pos',pos);tx('meta',m=>m.put(pos,'pos')).catch(()=>{})}
 function setPos(m,id){if(!id)return;const o=pos[m];if(o&&o.id===id&&o.sel===sel)return;pos[m]={id,sel,t:Date.now()};savePos();updBm()}
 const hasUser=()=>cards.some(c=>c.m||c.id>1e9)||Object.keys(wrongBook).length>0||hist.length>0||customDecks.length>0;
@@ -595,8 +644,8 @@ const QT={en2zh:'看英文選中文',zh2en:'看中文選英文',listen:'聽發�
 const fmtT=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return`${d.getMonth()+1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`};
 const wrongRows=l=>l.map(c=>`<li class="row" style="grid-template-columns:1fr auto"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}</div><button class="ic" data-wp="${c.id}" aria-label="播放">${SPK}</button></li>`).join('');
 function pickOpt(k){if(qz.pick!==null)return;const x=qz.qs[qz.i];if(!x||!x.o[k])return;qz.pick=k;
- if(x.o[k].id===x.c.id){qz.score++;if(qz.rev&&wrongBook[x.c.id]){delete wrongBook[x.c.id];saveWrong()}}
- else{qz.wrong.push(x.c);const o=wrongBook[x.c.id];wrongBook[x.c.id]={n:(o&&o.n||0)+1,t:Date.now()};saveWrong()}
+ if(x.o[k].id===x.c.id){qz.score++;srsQuiz(x.c.id,true);if(qz.rev&&wrongBook[x.c.id]){delete wrongBook[x.c.id];saveWrong()}}
+ else{srsQuiz(x.c.id,false);qz.wrong.push(x.c);const o=wrongBook[x.c.id];wrongBook[x.c.id]={n:(o&&o.n||0)+1,t:Date.now()};saveWrong()}
  renderQuiz()}
 const wbList=()=>cards.filter(c=>wrongBook[c.id]).sort((a,b)=>wrongBook[b.id].n-wrongBook[a.id].n||wrongBook[b.id].t-wrongBook[a.id].t);
 let wbArm=false;
