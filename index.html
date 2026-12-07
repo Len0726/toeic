@@ -202,6 +202,7 @@ async function fixAud(){
  if(!db)return;
  try{if(await get('meta','aud2'))return;
   await tx(['audio','meta'],(a,m)=>{a.delete(2104);m.put(1,'aud2')});
+  const pc=cards.find(c=>c.id===2104);if(pc&&pc.a){pc.a=0;await tx('cards',o=>o.put(pc))}
   delete bufs[2104];bad[2104]=0}catch(e){}
 }
 async function init0(){
@@ -356,9 +357,22 @@ $('#pv').onclick=()=>{
  else if(cur&&cur.a&&pend===undefined)play(cur.id,w);
  else if(w)speak(w);else toast('請先輸入英文單字');
 };
-$('#rm').onclick=()=>{pend=cur&&cur.a?null:undefined;if(pend===undefined&&cur===null)pend=undefined;updAud()};
+async function applyAud(blob){
+ const c=cur;
+ try{
+  if(blob){c.a=1;mem[c.id]=blob;await tx('audio',s=>s.put(blob,c.id))}
+  else{c.a=0;delete mem[c.id];await tx('audio',s=>s.delete(c.id))}
+  dropUrl(c.id);delete bufs[c.id];bad[c.id]=0;
+  await tx('cards',s=>s.put(c));pend=undefined;updAud();render();
+  toast(blob?'已上傳語音':'已移除語音，之後使用系統發音');
+ }catch(err){toast('儲存失敗，請稍後再試')}
+}
+$('#rm').onclick=()=>{
+ if(cur)return applyAud(null);
+ pend=undefined;updAud();
+};
 $('#up').onclick=()=>$('#fa').click();
-$('#fa').onchange=e=>{if(e.target.files[0]){pend=e.target.files[0];updAud()}e.target.value=''};
+$('#fa').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(cur)applyAud(f);else{pend=f;updAud()}};
 $('#sv').onclick=async()=>{
  const f=$('#f').value.trim(),b=$('#b').value.trim(),d=$('#d').value;
  if(!f){toast('請先輸入英文單字');$('#f').focus();return}
