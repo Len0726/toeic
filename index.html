@@ -56,6 +56,7 @@ textarea{min-height:110px;resize:vertical}
 .foot{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}.foot .sp{flex:1}
 details{margin-top:18px;color:var(--mute);font-size:.9rem}summary{cursor:pointer}details .acts{margin-top:8px}
 .ex{margin-top:6px;padding-left:10px;border-left:2px solid var(--ac);font-size:.92rem;white-space:pre-line;overflow-wrap:anywhere}
+mark.hl{background:color-mix(in srgb,var(--ac) 28%,transparent);color:inherit;font-weight:700;border-radius:3px;padding:0 2px}
 .ex.none{color:var(--mute);border-left-color:var(--line)}
 .gen{font:inherit;font-size:.82rem;margin-top:6px;background:none;border:1px dashed var(--line);color:var(--ac);border-radius:6px;padding:4px 10px;cursor:pointer}
 .qs{background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:16px}.qs select{width:100%}
@@ -331,7 +332,7 @@ function startStudy(shuf){st.sig=sig();st.o=filt().map(c=>c.id);if(shuf)for(let 
 function renderStudy(){
  const c=cards.find(x=>x.id===st.o[st.i]);
  if(!c){$('#v2').innerHTML='<div class="empty">目前沒有可複習的單字。</div>';return}
- $('#v2').innerHTML=`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
+ $('#v2').innerHTML=`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
 }
 const go=d=>{if(!st.o.length)return;st.i=(st.i+d+st.o.length)%st.o.length;st.f=false;renderStudy()};
 const flip=()=>{st.f=!st.f;renderStudy();$('#sc')&&$('#sc').focus()};
@@ -428,7 +429,35 @@ async function init(){
 /* examples */
 let SM=null;const gen={run:false,ab:null,t:0,d:0};
 if(window.claude)claude.use('sample').then(s=>{if(s){SM=s;render()}}).catch(()=>{});
-function exHtml(c){return c.ex?`<div class="ex">${esc(c.ex)}</div>`:SM?`<button class="gen" data-g="${c.id}">產生例句</button>`:'<div class="ex none">尚無例句，可按「編輯」自己加上。</div>'}
+const hlOn=c=>/^01 /.test(c.d||'');
+function hlRe(f){
+ const q=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const toks=f.toLowerCase().replace(/\(.*?\)|[~〜]|-ing\b|\bone's\b|\bsomeone\b|\bsth\b/g,' ').split(/[\s/]+/).filter(t=>/[a-z]/.test(t));
+ if(!toks.length)return null;
+ const st=t=>{t=t.replace(/[^a-z-]/g,'');return t.length>=7?t.slice(0,t.length-2):t.length>=5?t.slice(0,t.length-1):t};
+ const W='(?<![A-Za-z])';
+ const IR={lay:'laid',send:'sent',get:'got|gotten',make:'made',take:'took|taken',give:'gave|given',go:'went|gone',come:'came',keep:'kept',run:'ran',hold:'held',bring:'brought',pay:'paid',sell:'sold',buy:'bought',meet:'met',lead:'led',spend:'spent',build:'built',find:'found',see:'saw|seen',do:'did|done',have:'had',say:'said',tell:'told',begin:'began|begun',draw:'drew|drawn',grow:'grew|grown',know:'knew|known',leave:'left',write:'wrote|written',choose:'chose|chosen',fall:'fell|fallen',rise:'rose|risen',win:'won',lose:'lost',think:'thought',teach:'taught',catch:'caught',understand:'understood',withdraw:'withdrew|withdrawn',undertake:'undertook|undertaken',overlook:'overlooked'};
+ const alt=t=>{const b=q(st(t))+'[A-Za-z-]*';return IR[t]?'(?:'+b+'|'+IR[t]+')':b};
+ const out=[];
+ if(toks.length>1)out.push(new RegExp(W+toks.map(alt).join('(?:\\s+[^\\s.,;]+){0,3}?\\s+'),'i'));
+ const stop=new Set(['be','to','a','an','of','the','in','on','for','up','off','out','with','at','by','as','and','or','from']);
+ const c=toks.filter(t=>!stop.has(t)&&t.length>=3);
+ if(c.length)out.push(new RegExp(W+'(?:'+c.map(t=>IR[t]?q(st(t))+'[A-Za-z-]*|'+IR[t]:q(st(t))+'[A-Za-z-]*').join('|')+')','i'));
+ return out;
+}
+function exFmt(c){
+ if(!c.ex)return '';
+ if(!hlOn(c))return esc(c.ex);
+ const i=c.ex.indexOf('\n'),en=i<0?c.ex:c.ex.slice(0,i),rest=i<0?'':c.ex.slice(i);
+ let res=null;try{res=hlRe(c.f)||[]}catch(e){res=[]}
+ for(const re of res){
+  const g=new RegExp(re.source,'gi');let o='',last=0,m,n=0;
+  while((m=g.exec(en))&&n<3){if(!m[0])break;o+=esc(en.slice(last,m.index))+'<mark class="hl">'+esc(m[0])+'</mark>';last=m.index+m[0].length;n++}
+  if(n){return o+esc(en.slice(last))+esc(rest)}
+ }
+ return esc(c.ex);
+}
+function exHtml(c){return c.ex?`<div class="ex">${exFmt(c)}</div>`:SM?`<button class="gen" data-g="${c.id}">產生例句</button>`:'<div class="ex none">尚無例句，可按「編輯」自己加上。</div>'}
 function updGen(){
  const n=cards.filter(c=>!c.ex&&(!sel||c.d===sel)).length;
  $('#nf').textContent=`篩選無例句的單字（${n}）`;$('#nf').setAttribute('aria-pressed',noEx);$('#nf').classList.toggle('pri',noEx);
@@ -472,7 +501,7 @@ const saveWrong=()=>{lsSet('wrong',wrongBook);return tx('meta',m=>m.put(wrongBoo
 const saveHist=()=>{lsSet('hist',hist);return tx('meta',m=>m.put(hist,'hist')).catch(()=>{})};
 const QT={en2zh:'看英文選中文',zh2en:'看中文選英文',listen:'聽發音選英文'};
 const fmtT=t=>{const d=new Date(t),z=n=>String(n).padStart(2,'0');return`${d.getMonth()+1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`};
-const wrongRows=l=>l.map(c=>`<li class="row" style="grid-template-columns:1fr auto"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div><button class="ic" data-wp="${c.id}" aria-label="播放">${SPK}</button></li>`).join('');
+const wrongRows=l=>l.map(c=>`<li class="row" style="grid-template-columns:1fr auto"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}</div><button class="ic" data-wp="${c.id}" aria-label="播放">${SPK}</button></li>`).join('');
 function pickOpt(k){if(qz.pick!==null)return;const x=qz.qs[qz.i];if(!x||!x.o[k])return;qz.pick=k;
  if(x.o[k].id===x.c.id){qz.score++;if(qz.rev&&wrongBook[x.c.id]){delete wrongBook[x.c.id];saveWrong()}}
  else{qz.wrong.push(x.c);const o=wrongBook[x.c.id];wrongBook[x.c.id]={n:(o&&o.n||0)+1,t:Date.now()};saveWrong()}
@@ -492,7 +521,7 @@ function renderQuiz(){
  }
  if(!qz.on&&qz.view==='wb'){
   const l=wbList();
-  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.3rem">錯題本</div><p class="st" style="text-align:left">共 ${l.length} 個答錯過的單字，重考時答對就會移出。</p>${l.length?`<ul>${l.map(c=>`<li class="row" style="grid-template-columns:1fr auto"><div><div class="w">${esc(c.f)} <small style="color:var(--rec)">錯 ${wrongBook[c.id].n} 次</small></div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div><div class="acts" style="flex-direction:column"><button class="ic" data-wp="${c.id}" aria-label="播放">${SPK}</button><button class="btn" data-wr="${c.id}">移出</button></div></li>`).join('')}</ul>`:'<p class="st">目前沒有錯題，繼續保持！</p>'}<div class="acts" style="margin-top:14px">${l.length?'<button class="btn pri" id="qwrt">重考錯題</button>':''}${l.length?`<button class="btn" id="qwc">${wbArm?'再按一次確認清空':'清空錯題本'}</button>`:''}<button class="btn" id="qback">回到設定</button></div></div>`;
+  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.3rem">錯題本</div><p class="st" style="text-align:left">共 ${l.length} 個答錯過的單字，重考時答對就會移出。</p>${l.length?`<ul>${l.map(c=>`<li class="row" style="grid-template-columns:1fr auto"><div><div class="w">${esc(c.f)} <small style="color:var(--rec)">錯 ${wrongBook[c.id].n} 次</small></div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}</div><div class="acts" style="flex-direction:column"><button class="ic" data-wp="${c.id}" aria-label="播放">${SPK}</button><button class="btn" data-wr="${c.id}">移出</button></div></li>`).join('')}</ul>`:'<p class="st">目前沒有錯題，繼續保持！</p>'}<div class="acts" style="margin-top:14px">${l.length?'<button class="btn pri" id="qwrt">重考錯題</button>':''}${l.length?`<button class="btn" id="qwc">${wbArm?'再按一次確認清空':'清空錯題本'}</button>`:''}<button class="btn" id="qback">回到設定</button></div></div>`;
   return;
  }
  if(!qz.on){
@@ -503,12 +532,12 @@ function renderQuiz(){
  if(qz.i>=qz.qs.length){
   const pct=Math.round(qz.score/qz.qs.length*100);
   if(!qz.rec){qz.rec=true;hist.unshift({t:Date.now(),type:qz.type,rev:qz.rev,score:qz.score,n:qz.qs.length,wrong:qz.wrong.map(c=>c.id)});hist=hist.slice(0,5);saveHist()}
-  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.6rem">答對 ${qz.score} / ${qz.qs.length}（${pct}%）</div>${pct<50?'<div class="w" style="color:var(--rec);margin:8px 0;font-size:1.1rem">答對率不到 50%，傻逼！回去多背幾遍再來！</div>':''}${qz.wrong.length?`<p class="st">答錯的單字：</p><ul>${qz.wrong.map(c=>`<li class="row" style="grid-template-columns:1fr"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div></li>`).join('')}</ul>`:'<p class="st">全部答對，很棒！</p>'}<div class="acts" style="margin-top:14px">${qz.wrong.length?'<button class="btn pri" id="qre">重考答錯的題目</button>':''}${qz.wrong.length?'<button class="btn" id="qmw">★ 標註答錯的單字</button>':''}<button class="btn" id="qback">回到設定</button></div></div>`;
+  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.6rem">答對 ${qz.score} / ${qz.qs.length}（${pct}%）</div>${pct<50?'<div class="w" style="color:var(--rec);margin:8px 0;font-size:1.1rem">答對率不到 50%，傻逼！回去多背幾遍再來！</div>':''}${qz.wrong.length?`<p class="st">答錯的單字：</p><ul>${qz.wrong.map(c=>`<li class="row" style="grid-template-columns:1fr"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}</div></li>`).join('')}</ul>`:'<p class="st">全部答對，很棒！</p>'}<div class="acts" style="margin-top:14px">${qz.wrong.length?'<button class="btn pri" id="qre">重考答錯的題目</button>':''}${qz.wrong.length?'<button class="btn" id="qmw">★ 標註答錯的單字</button>':''}<button class="btn" id="qback">回到設定</button></div></div>`;
   return;
  }
  const x=qz.qs[qz.i],c=x.c,done=qz.pick!==null,ok=done&&x.o[qz.pick].id===c.id;
  const head=qz.type==='en2zh'?`<div class="w" style="font-size:2rem">${esc(c.f)}</div>`:qz.type==='zh2en'?`<div class="m big">${esc(mean(c))}</div>`:'<div class="m big">聽發音，選出你聽到的單字</div>';
- v.innerHTML=`<div class="qs"><div class="st">第 ${qz.i+1} / ${qz.qs.length} 題，目前答對 ${qz.score} 題</div><div class="qh">${head}<button class="ic " id="qp" aria-label="播放">${SPK}</button></div>${x.o.map((o,k)=>`<button class="opt ${done?(o.id===c.id?'ok':k===qz.pick?'bad':''):''}" data-o="${k}" ${done?'disabled':''}><b>${k+1}</b><span>${esc(o.t)}</span></button>`).join('')}${done?`<div class="fb"><strong>${ok?'答對了':'答錯了'}</strong><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div><div class="acts"><button class="btn pri" id="qnx">${qz.i+1>=qz.qs.length?'看結果':'下一題'}</button><button class="btn" id="qmk">${c.m?'★ 已標註':'☆ 標註這個單字'}</button></div>`:''}</div>`;
+ v.innerHTML=`<div class="qs"><div class="st">第 ${qz.i+1} / ${qz.qs.length} 題，目前答對 ${qz.score} 題</div><div class="qh">${head}<button class="ic " id="qp" aria-label="播放">${SPK}</button></div>${x.o.map((o,k)=>`<button class="opt ${done?(o.id===c.id?'ok':k===qz.pick?'bad':''):''}" data-o="${k}" ${done?'disabled':''}><b>${k+1}</b><span>${esc(o.t)}</span></button>`).join('')}${done?`<div class="fb"><strong>${ok?'答對了':'答錯了'}</strong><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}</div><div class="acts"><button class="btn pri" id="qnx">${qz.i+1>=qz.qs.length?'看結果':'下一題'}</button><button class="btn" id="qmk">${c.m?'★ 已標註':'☆ 標註這個單字'}</button></div>`:''}</div>`;
 }
 $('#v3').onclick=e=>{
  const t=e.target,o=t.closest('[data-o]');
