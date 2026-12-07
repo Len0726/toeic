@@ -487,7 +487,7 @@ function renderQuiz(){
  }
  if(qz.i>=qz.qs.length){
   const pct=Math.round(qz.score/qz.qs.length*100);
-  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.6rem">答對 ${qz.score} / ${qz.qs.length}（${pct}%）</div>${pct<50?'<div class="w" style="color:var(--rec);margin:8px 0;font-size:1.1rem">答對率不到 50%，你是不是在亂猜？回去多背幾遍再來！</div>':''}${qz.wrong.length?`<p class="st">答錯的單字：</p><ul>${qz.wrong.map(c=>`<li class="row" style="grid-template-columns:1fr"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div></li>`).join('')}</ul>`:'<p class="st">全部答對，很棒！</p>'}<div class="acts" style="margin-top:14px">${qz.wrong.length?'<button class="btn pri" id="qre">重考答錯的題目</button>':''}${qz.wrong.length?'<button class="btn" id="qmw">★ 標註答錯的單字</button>':''}<button class="btn" id="qback">回到設定</button></div></div>`;
+  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.6rem">答對 ${qz.score} / ${qz.qs.length}（${pct}%）</div>${pct<50?'<div class="w" style="color:var(--rec);margin:8px 0;font-size:1.1rem">答對率不到 50%，傻逼！回去多背幾遍再來！</div>':''}${qz.wrong.length?`<p class="st">答錯的單字：</p><ul>${qz.wrong.map(c=>`<li class="row" style="grid-template-columns:1fr"><div><div class="w">${esc(c.f)}</div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div></li>`).join('')}</ul>`:'<p class="st">全部答對，很棒！</p>'}<div class="acts" style="margin-top:14px">${qz.wrong.length?'<button class="btn pri" id="qre">重考答錯的題目</button>':''}${qz.wrong.length?'<button class="btn" id="qmw">★ 標註答錯的單字</button>':''}<button class="btn" id="qback">回到設定</button></div></div>`;
   return;
  }
  const x=qz.qs[qz.i],c=x.c,done=qz.pick!==null,ok=done&&x.o[qz.pick].id===c.id;
