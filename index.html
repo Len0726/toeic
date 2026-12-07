@@ -429,12 +429,12 @@ async function init(){
 /* examples */
 let SM=null;const gen={run:false,ab:null,t:0,d:0};
 if(window.claude)claude.use('sample').then(s=>{if(s){SM=s;render()}}).catch(()=>{});
-const hlOn=c=>/^01 /.test(c.d||'');
+const hlOn=c=>true;
 function hlRe(f){
  const q=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
  const toks=f.toLowerCase().replace(/\(.*?\)|[~〜]|-ing\b|\bone's\b|\bsomeone\b|\bsth\b/g,' ').split(/[\s/]+/).filter(t=>/[a-z]/.test(t));
  if(!toks.length)return null;
- const st=t=>{t=t.replace(/[^a-z-]/g,'');return t.length>=7?t.slice(0,t.length-2):t.length>=5?t.slice(0,t.length-1):t};
+ const st=t=>{t=t.replace(/[^a-z-]/g,'');if(t.length>=3&&t.endsWith('y'))return t.slice(0,-1);return t.length>=7?t.slice(0,t.length-2):t.length>=5?t.slice(0,t.length-1):t};
  const W='(?<![A-Za-z])';
  const IR={lay:'laid',send:'sent',get:'got|gotten',make:'made',take:'took|taken',give:'gave|given',go:'went|gone',come:'came',keep:'kept',run:'ran',hold:'held',bring:'brought',pay:'paid',sell:'sold',buy:'bought',meet:'met',lead:'led',spend:'spent',build:'built',find:'found',see:'saw|seen',do:'did|done',have:'had',say:'said',tell:'told',begin:'began|begun',draw:'drew|drawn',grow:'grew|grown',know:'knew|known',leave:'left',write:'wrote|written',choose:'chose|chosen',fall:'fell|fallen',rise:'rose|risen',win:'won',lose:'lost',think:'thought',teach:'taught',catch:'caught',understand:'understood',withdraw:'withdrew|withdrawn',undertake:'undertook|undertaken',overlook:'overlooked'};
  const alt=t=>{const b=q(st(t))+'[A-Za-z-]*';return IR[t]?'(?:'+b+'|'+IR[t]+')':b};
@@ -454,6 +454,18 @@ function exFmt(c){
   const g=new RegExp(re.source,'gi');let o='',last=0,m,n=0;
   while((m=g.exec(en))&&n<3){if(!m[0])break;o+=esc(en.slice(last,m.index))+'<mark class="hl">'+esc(m[0])+'</mark>';last=m.index+m[0].length;n++}
   if(n){return o+esc(en.slice(last))+esc(rest)}
+ }
+ const f=c.f.toLowerCase().replace(/[^a-z]/g,'');
+ if(f.length>=6){
+  const lev=(a,b)=>{const d=[];for(let i=0;i<=a.length;i++){d[i]=[i];for(let j=1;j<=b.length;j++)d[i][j]=i?0:j}for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]};
+  const ws=[...en.matchAll(/[A-Za-z]+/g)];let best=null;
+  for(let k=0;k<ws.length;k++)for(const span of [1,2]){
+   if(k+span>ws.length)continue;
+   const a=ws[k],z=ws[k+span-1],txt=en.slice(a.index,z.index+z[0].length),w=txt.toLowerCase().replace(/[^a-z]/g,'');
+   const dd=Math.min(lev(f,w),lev(f,w.slice(0,f.length+1)));
+   if(dd<=2&&(!best||dd<best.d))best={d:dd,i:a.index,e:z.index+z[0].length};
+  }
+  if(best)return esc(en.slice(0,best.i))+'<mark class="hl">'+esc(en.slice(best.i,best.e))+'</mark>'+esc(en.slice(best.e))+esc(rest);
  }
  return esc(c.ex);
 }
