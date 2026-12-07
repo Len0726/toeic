@@ -127,7 +127,6 @@ h1{margin:10px 0 22px;justify-content:center}
 [hidden]{display:none!important}
 details .acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 details .acts .btn{box-sizing:border-box;width:100%;min-width:0;white-space:nowrap;padding:12px 6px}
-details .acts #rs{grid-column:span 2}
 details .acts .st{grid-column:span 2;margin-top:0}
 details summary{padding:8px 0}
 details .acts .vsl{grid-column:span 2;font-size:.85rem;color:var(--mute);margin-top:6px}
@@ -149,8 +148,7 @@ details .acts #vs{grid-column:span 2}
 <div id="v1"><div class="acts" id="gbar" style="margin-bottom:10px"><button class="btn" id="nf" aria-pressed="false">篩選無例句的單字</button><button class="btn" id="gb" hidden>幫缺少的單字補上例句</button><span class="st" id="gs"></span><label class="pgl">顯示 <select id="pg" aria-label="每次顯示數量"><option value="5">5 個</option><option value="10">10 個</option><option value="25">25 個</option><option value="50">50 個</option><option value="100" selected>100 個</option><option value="200">200 個</option><option value="500">500 個</option><option value="100000">全部</option></select></label></div><ul id="list"></ul><button class="btn more" id="more" hidden>顯示更多</button></div>
 <div id="v2" hidden></div><div id="v3" hidden></div>
 <details><summary>備份與管理</summary><div class="acts">
-<button class="btn pri" id="cb" style="grid-column:1/-1">備份到雲端（iCloud／雲端硬碟）</button>
-<button class="btn" id="xj">匯出備份（含語音）</button>
+<button class="btn pri" id="cb" style="grid-column:1/-1">匯出備份（含語音，可存到 iCloud）</button>
 <button class="btn" id="ij">匯入備份</button>
 <button class="btn" id="xc">匯出 CSV</button>
 <button class="btn" id="ia">批次匯入語音檔</button>
@@ -422,7 +420,6 @@ async function cloudBk(){
  await save(name,data);
 }
 async function save(filename,data){const d=window.claude&&await claude.use('downloads').catch(()=>null);if(!d){toast('這個環境無法下載檔案');return}try{await d.save({filename,data});markBk(filename);toast('已準備好檔案')}catch(e){if(e&&e.code!=='declined')toast('無法儲存檔案')}}
-$('#xj').onclick=async()=>{toast('正在整理備份…');save('toeic-backup.json',await buildBk())};
 $('#cb').onclick=cloudBk;
 $('#xc').onclick=()=>{const e=s=>'"'+String(s).replace(/"/g,'""')+'"';save('toeic-cards.csv','\ufeff'+'單字,解釋,例句,主題,有語音,標註\n'+cards.map(c=>[e(c.f),e(c.b),e(c.ex||''),e(c.d),c.a?'是':'否',c.m?'是':'否'].join(',')).join('\n'))};
 $('#ij').onclick=()=>$('#fj').click();
