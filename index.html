@@ -56,6 +56,10 @@ textarea{min-height:110px;resize:vertical}
 .foot{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}.foot .sp{flex:1}
 details{margin-top:18px;color:var(--mute);font-size:.9rem}summary{cursor:pointer}details .acts{margin-top:8px}
 .ex{margin-top:6px;padding-left:10px;border-left:2px solid var(--ac);font-size:.92rem;white-space:pre-line;overflow-wrap:anywhere}
+.bm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:10px;font-size:.88rem}
+.bm .lb{color:var(--mute);flex:0 0 auto}.bm button{font:inherit;font-size:.88rem;border:1px solid var(--ac);background:none;color:var(--ac);border-radius:999px;padding:5px 12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bm button:active{background:var(--ac);color:var(--sf)}
+.row.flash{animation:fl 1.6s ease-out}@keyframes fl{0%,60%{background:color-mix(in srgb,var(--ac) 25%,transparent)}100%{background:transparent}}
 mark.hl{background:color-mix(in srgb,var(--ac) 38%,transparent);color:var(--ac);font-weight:800;border-radius:4px;padding:1px 4px;border-bottom:3px solid var(--ac);-webkit-box-decoration-break:clone;box-decoration-break:clone;text-shadow:0 0 0 currentColor}
 .ex.none{color:var(--mute);border-left-color:var(--line)}
 .gen{font:inherit;font-size:.82rem;margin-top:6px;background:none;border:1px dashed var(--line);color:var(--ac);border-radius:6px;padding:4px 10px;cursor:pointer}
@@ -141,6 +145,7 @@ details .acts #vs{grid-column:span 2}
 <button class="btn" id="add">新增單字</button>
 </div>
 <div class="tabs" role="tablist"><button role="tab" id="t1" aria-selected="true">瀏覽</button><button role="tab" id="t2" aria-selected="false">複習</button><button role="tab" id="t3" aria-selected="false">測驗</button><span class="n" id="cnt"></span></div>
+<div class="bm" id="bm" hidden></div>
 <div id="v1"><div class="acts" id="gbar" style="margin-bottom:10px"><button class="btn" id="nf" aria-pressed="false">篩選無例句的單字</button><button class="btn" id="gb" hidden>幫缺少的單字補上例句</button><span class="st" id="gs"></span><label class="pgl">顯示 <select id="pg" aria-label="每次顯示數量"><option value="5">5 個</option><option value="10">10 個</option><option value="25">25 個</option><option value="50">50 個</option><option value="100" selected>100 個</option><option value="200">200 個</option><option value="500">500 個</option><option value="100000">全部</option></select></label></div><ul id="list"></ul><button class="btn more" id="more" hidden>顯示更多</button></div>
 <div id="v2" hidden></div><div id="v3" hidden></div>
 <details><summary>備份與管理</summary><div class="acts">
@@ -211,7 +216,7 @@ async function init0(){
  $('#nodb').hidden=!!db;
  if(db&&await get('meta','seeded'))cards=await new Promise(ok=>{const r=db.transaction('cards').objectStore('cards').getAll();r.onsuccess=()=>ok(r.result)});
  else await seed();
- await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||lsGet('wrong')||{};hist=(db&&await get('meta','hist'))||lsGet('hist')||[];sortC();fillDecks();render();
+ await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||lsGet('wrong')||{};hist=(db&&await get('meta','hist'))||lsGet('hist')||[];pos=(db&&await get('meta','pos'))||lsGet('pos')||{};sortC();fillDecks();render();
 }
 const allDecks=()=>{const ds=[...new Set(cards.map(c=>c.d).concat(customDecks))].sort(),pos=new Map(deckOrder.map((d,i)=>[d,i]));return ds.sort((a,b)=>{const pa=pos.has(a)?pos.get(a):1e9,pb=pos.has(b)?pos.get(b):1e9;return pa-pb||(a<b?-1:a>b?1:0)})};
 function fillDecks(){
@@ -323,15 +328,17 @@ function render(){
  $('#v1').hidden=tab!==1;$('#v2').hidden=tab!==2;$('#v3').hidden=tab!==3;
  [1,2,3].forEach(n=>$('#t'+n).setAttribute('aria-selected',tab===n));
  if(tab===1){
-  $('#list').innerHTML=f.length?f.slice(0,shown).map(c=>`<li class="row"><button class="ic " data-p="${c.id}" aria-label="播放 ${esc(c.f)}" title="播放發音">${SPK}</button><div><div class="w">${esc(c.f)}<span class="dk">${esc(c.d)}</span></div><div class="m">${esc(c.b)}</div>${exHtml(c)}</div><div class="side"><button class="mk ${c.m?'on':''}" data-k="${c.id}" aria-pressed="${c.m?'true':'false'}" aria-label="${c.m?'取消標註':'標註'} ${esc(c.f)}">${c.m?'★':'☆'}</button><button class="ed" data-e="${c.id}">編輯</button></div></li>`).join(''):'<li class="empty">找不到符合的單字。可以改搜尋條件，或按「新增單字」。</li>';
+  $('#list').innerHTML=f.length?f.slice(0,shown).map(c=>`<li class="row" data-id="${c.id}"><button class="ic " data-p="${c.id}" aria-label="播放 ${esc(c.f)}" title="播放發音">${SPK}</button><div><div class="w">${esc(c.f)}<span class="dk">${esc(c.d)}</span></div><div class="m">${esc(c.b)}</div>${exHtml(c)}</div><div class="side"><button class="mk ${c.m?'on':''}" data-k="${c.id}" aria-pressed="${c.m?'true':'false'}" aria-label="${c.m?'取消標註':'標註'} ${esc(c.f)}">${c.m?'★':'☆'}</button><button class="ed" data-e="${c.id}">編輯</button></div></li>`).join(''):'<li class="empty">找不到符合的單字。可以改搜尋條件，或按「新增單字」。</li>';
   $('#more').hidden=f.length<=shown;$('#more').textContent=`顯示更多（已顯示 ${Math.min(shown,f.length)} / ${f.length}）`;updGen();
  }else if(tab===2)renderStudy();else renderQuiz();
+ updBm();
 }
 const sig=()=>[sel,q,onlyM,noEx].join('\u0001');
 function startStudy(shuf){st.sig=sig();st.o=filt().map(c=>c.id);if(shuf)for(let i=st.o.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[st.o[i],st.o[j]]=[st.o[j],st.o[i]]}st.i=0;st.f=false}
 function renderStudy(){
  const c=cards.find(x=>x.id===st.o[st.i]);
  if(!c){$('#v2').innerHTML='<div class="empty">目前沒有可複習的單字。</div>';return}
+ if(st.i>0)setPos('s',c.id);
  $('#v2').innerHTML=`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
 }
 const go=d=>{if(!st.o.length)return;st.i=(st.i+d+st.o.length)%st.o.length;st.f=false;renderStudy()};
@@ -496,7 +503,32 @@ $('#list').addEventListener('click',async e=>{
  try{await genBatch([c],ab)}catch(err){toast(genErr(err,ab))}render();
 });
 /* quiz */
-let wrongBook={},hist=[],hiSel=0;
+let wrongBook={},hist=[],hiSel=0,pos={};
+function savePos(){lsSet('pos',pos);tx('meta',m=>m.put(pos,'pos')).catch(()=>{})}
+function setPos(m,id){if(!id)return;const o=pos[m];if(o&&o.id===id&&o.sel===sel)return;pos[m]={id,sel,t:Date.now()};savePos();updBm()}
+function updBm(){
+ const el=$('#bm');if(!el)return;
+ const mk=(m,l)=>{const o=pos[m],c=o&&cards.find(x=>x.id===o.id);return c?`<button data-bm="${m}">${l}：${esc(c.f)}${o.sel?'（'+esc(o.sel)+'）':''}</button>`:''};
+ const h=mk('s','複習')+mk('b','瀏覽');
+ el.hidden=!h||tab===3;if(h)el.innerHTML='<span class="lb">📍 回到上次位置</span>'+h;
+}
+function restorePos(m){
+ const o=pos[m];if(!o)return;
+ sel=o.sel&&allDecks().includes(o.sel)?o.sel:'';q='';onlyM=false;noEx=false;$('#q').value='';
+ fillDecks();const f=filt(),i=f.findIndex(c=>c.id===o.id);
+ if(i<0){toast('找不到這個單字，可能已被刪除');return}
+ if(m==='s'){startStudy(false);st.i=Math.max(0,st.o.indexOf(o.id));tab=2;render();window.scrollTo(0,0);return}
+ tab=1;shown=Math.max(pageSize,i+pageSize);render();
+ const r=document.querySelector(`#list [data-id="${o.id}"]`);
+ if(r){r.scrollIntoView({block:'start'});window.scrollBy(0,-12);r.classList.add('flash')}
+}
+$('#bm').onclick=e=>{const b=e.target.closest('[data-bm]');if(b)restorePos(b.dataset.bm)};
+let bmT=0;addEventListener('scroll',()=>{
+ if(tab!==1)return;clearTimeout(bmT);bmT=setTimeout(()=>{
+  if((window.scrollY||document.documentElement.scrollTop)<300)return;
+  const rows=document.querySelectorAll('#list .row[data-id]');
+  for(const r of rows){if(r.getBoundingClientRect().bottom>90){setPos('b',+r.dataset.id);break}}
+ },500)},{passive:true});
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem('tq_'+k))}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem('tq_'+k,JSON.stringify(v))}catch(e){}};
 const qz={rec:false,rev:false,view:'',type:'en2zh',n:10,qs:[],i:0,score:0,pick:null,wrong:[],on:false,sel:null,marked:''};
 const mean=c=>{const l=(c.b.split('\n')[0]||c.b).trim();return l.length>42?l.slice(0,42)+'…':l};
