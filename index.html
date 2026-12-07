@@ -189,8 +189,8 @@ let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('
 const isU=c=>c.id>1e6;
 const sortC=()=>cards.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:isU(a)!==isU(b)?(isU(a)?-1:1):isU(a)?b.id-a.id:a.id-b.id);
 async function seed(){
- cards=SEED.map(c=>({...c}));customDecks=[];deckOrder=[];mem={};resetAudio();
- if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in AUD)a.put(toBlob(AUD[k]),+k);m.delete('decks');m.delete('order');m.put(1,'seeded')});
+ cards=SEED.map(c=>({...c}));customDecks=[];deckOrder=[];wrongBook={};mem={};resetAudio();
+ if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in AUD)a.put(toBlob(AUD[k]),+k);m.delete('decks');m.delete('order');m.delete('wrong');m.put(1,'seeded')});
  else for(const k in AUD)mem[k]=toBlob(AUD[k]);
 }
 async function mergeEx(){
@@ -210,7 +210,7 @@ async function init0(){
  $('#nodb').hidden=!!db;
  if(db&&await get('meta','seeded'))cards=await new Promise(ok=>{const r=db.transaction('cards').objectStore('cards').getAll();r.onsuccess=()=>ok(r.result)});
  else await seed();
- await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];sortC();fillDecks();render();
+ await fixAud();await mergeEx();customDecks=(db&&await get('meta','decks'))||[];deckOrder=(db&&await get('meta','order'))||[];wrongBook=(db&&await get('meta','wrong'))||{};sortC();fillDecks();render();
 }
 const allDecks=()=>{const ds=[...new Set(cards.map(c=>c.d).concat(customDecks))].sort(),pos=new Map(deckOrder.map((d,i)=>[d,i]));return ds.sort((a,b)=>{const pa=pos.has(a)?pos.get(a):1e9,pb=pos.has(b)?pos.get(b):1e9;return pa-pb||(a<b?-1:a>b?1:0)})};
 function fillDecks(){
@@ -395,15 +395,15 @@ $('#del').onclick=async()=>{
 };
 /* backup */
 async function save(filename,data){const d=window.claude&&await claude.use('downloads').catch(()=>null);if(!d){toast('這個環境無法下載檔案');return}try{await d.save({filename,data});toast('已準備好檔案')}catch(e){if(e&&e.code!=='declined')toast('無法儲存檔案')}}
-$('#xj').onclick=async()=>{toast('正在整理備份…');const audio={};for(const c of cards)if(c.a){const b=await getAudio(c.id);if(b)audio[c.id]=await blobData(b)}save('toeic-backup.json',JSON.stringify({v:1,cards,audio,decks:customDecks,order:deckOrder}))};
+$('#xj').onclick=async()=>{toast('正在整理備份…');const audio={};for(const c of cards)if(c.a){const b=await getAudio(c.id);if(b)audio[c.id]=await blobData(b)}save('toeic-backup.json',JSON.stringify({v:1,cards,audio,decks:customDecks,order:deckOrder,wrong:wrongBook}))};
 $('#xc').onclick=()=>{const e=s=>'"'+String(s).replace(/"/g,'""')+'"';save('toeic-cards.csv','\ufeff'+'單字,解釋,例句,主題,有語音,標註\n'+cards.map(c=>[e(c.f),e(c.b),e(c.ex||''),e(c.d),c.a?'是':'否',c.m?'是':'否'].join(',')).join('\n'))};
 $('#ij').onclick=()=>$('#fj').click();
 $('#fj').onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
  try{
   const j=JSON.parse(await f.text());if(!Array.isArray(j.cards))throw 0;
-  resetAudio();mem={};cards=j.cards;customDecks=Array.isArray(j.decks)?j.decks.map(String):[];deckOrder=Array.isArray(j.order)?j.order.map(String):[];const A=j.audio||{};
-  if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in A)a.put(dataBlob(A[k]),+k);m.put(customDecks,'decks');m.put(deckOrder,'order');m.put(1,'seeded')});
+  resetAudio();mem={};cards=j.cards;customDecks=Array.isArray(j.decks)?j.decks.map(String):[];deckOrder=Array.isArray(j.order)?j.order.map(String):[];const A=j.audio||{};wrongBook=j.wrong&&typeof j.wrong==='object'?j.wrong:{};
+  if(db)await tx(['cards','audio','meta'],(c,a,m)=>{c.clear();a.clear();cards.forEach(x=>c.put(x));for(const k in A)a.put(dataBlob(A[k]),+k);m.put(customDecks,'decks');m.put(deckOrder,'order');m.put(wrongBook,'wrong');m.put(1,'seeded')});
   else for(const k in A)mem[k]=dataBlob(A[k]);
   sortC();fillDecks();if(tab===2)startStudy(false);render();toast('已匯入備份');
  }catch(err){toast('這不是有效的備份檔')}
@@ -449,7 +449,7 @@ $('#list').addEventListener('click',async e=>{
  try{await genBatch([c],ab)}catch(err){toast(genErr(err,ab))}render();
 });
 /* quiz */
-const qz={type:'en2zh',n:10,qs:[],i:0,score:0,pick:null,wrong:[],on:false,sel:null,marked:''};
+let wrongBook={};const qz={rev:false,view:'',type:'en2zh',n:10,qs:[],i:0,score:0,pick:null,wrong:[],on:false,sel:null,marked:''};
 const mean=c=>{const l=(c.b.split('\n')[0]||c.b).trim();return l.length>42?l.slice(0,42)+'…':l};
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const autoPlay=()=>{const x=qz.qs[qz.i];if(qz.type==='listen'&&x)play(x.c.id,x.c.f)};
@@ -460,12 +460,23 @@ function startQuiz(pool){
  qz.qs=base.map(c=>{const seen=new Set([key(c)]),o=[{id:c.id,t:key(c)}];for(const x of shuffle(all.slice())){if(o.length>=4)break;const k=key(x);if(!seen.has(k)){seen.add(k);o.push({id:x.id,t:k})}}return{c,o:shuffle(o)}});
  qz.i=0;qz.score=0;qz.pick=null;qz.wrong=[];qz.on=true;renderQuiz();autoPlay();
 }
-function pickOpt(k){if(qz.pick!==null)return;const x=qz.qs[qz.i];if(!x||!x.o[k])return;qz.pick=k;if(x.o[k].id===x.c.id)qz.score++;else qz.wrong.push(x.c);renderQuiz()}
+const saveWrong=()=>tx('meta',m=>m.put(wrongBook,'wrong')).catch(()=>{});
+function pickOpt(k){if(qz.pick!==null)return;const x=qz.qs[qz.i];if(!x||!x.o[k])return;qz.pick=k;
+ if(x.o[k].id===x.c.id){qz.score++;if(qz.rev&&wrongBook[x.c.id]){delete wrongBook[x.c.id];saveWrong()}}
+ else{qz.wrong.push(x.c);const o=wrongBook[x.c.id];wrongBook[x.c.id]={n:(o&&o.n||0)+1,t:Date.now()};saveWrong()}
+ renderQuiz()}
+const wbList=()=>cards.filter(c=>wrongBook[c.id]).sort((a,b)=>wrongBook[b.id].n-wrongBook[a.id].n||wrongBook[b.id].t-wrongBook[a.id].t);
+let wbArm=false;
 function renderQuiz(){
  const v=$('#v3');
+ if(!qz.on&&qz.view==='wb'){
+  const l=wbList();
+  v.innerHTML=`<div class="qs"><div class="w" style="font-size:1.3rem">錯題本</div><p class="st" style="text-align:left">共 ${l.length} 個答錯過的單字，重考時答對就會移出。</p>${l.length?`<ul>${l.map(c=>`<li class="row" style="grid-template-columns:1fr auto"><div><div class="w">${esc(c.f)} <small style="color:var(--rec)">錯 ${wrongBook[c.id].n} 次</small></div><div class="m">${esc(c.b)}</div>${c.ex?`<div class="ex">${esc(c.ex)}</div>`:''}</div><div class="acts" style="flex-direction:column"><button class="ic" data-wp="${c.id}" aria-label="播放">${SPK}</button><button class="btn" data-wr="${c.id}">移出</button></div></li>`).join('')}</ul>`:'<p class="st">目前沒有錯題，繼續保持！</p>'}<div class="acts" style="margin-top:14px">${l.length?'<button class="btn pri" id="qwrt">重考錯題</button>':''}${l.length?`<button class="btn" id="qwc">${wbArm?'再按一次確認清空':'清空錯題本'}</button>`:''}<button class="btn" id="qback">回到設定</button></div></div>`;
+  return;
+ }
  if(!qz.on){
   const ds=allDecks(),cnt={};cards.forEach(c=>{cnt[c.d]=(cnt[c.d]||0)+1});const nm=cards.filter(c=>c.m).length;
-  v.innerHTML=`<div class="qs"><label for="qt">題型</label><select id="qt"><option value="en2zh">看英文，選中文</option><option value="zh2en">看中文，選英文</option><option value="listen">聽發音，選英文</option></select><label for="qn">題數</label><select id="qn"><option value="10">10 題</option><option value="20">20 題</option><option value="50">50 題</option><option value="0">全部</option></select><label for="qm">標註範圍</label><select id="qm"><option value="">全部單字</option><option value="yes">只考標註的單字（${nm}）</option><option value="no">只考未標註的單字（${cards.length-nm}）</option></select><label>主題範圍（可複選）</label><div class="acts" style="margin-bottom:6px"><button class="btn" id="qa">全選</button><button class="btn" id="qz0">全不選</button></div><div class="chk" id="qchk">${ds.map((d,i)=>`<label class="ck"><input type="checkbox" data-d="${i}" ${(!qz.sel||qz.sel.has(d))?'checked':''}><span>${esc(d)}</span><small>${cnt[d]||0}</small></label>`).join('')}</div><p class="st" id="qinfo"></p><button class="btn pri" id="qgo">開始測驗</button></div>`;
+  v.innerHTML=`<div class="qs"><label for="qt">題型</label><select id="qt"><option value="en2zh">看英文，選中文</option><option value="zh2en">看中文，選英文</option><option value="listen">聽發音，選英文</option></select><label for="qn">題數</label><select id="qn"><option value="10">10 題</option><option value="20">20 題</option><option value="50">50 題</option><option value="0">全部</option></select><label for="qm">標註範圍</label><select id="qm"><option value="">全部單字</option><option value="yes">只考標註的單字（${nm}）</option><option value="no">只考未標註的單字（${cards.length-nm}）</option></select><label>主題範圍（可複選）</label><div class="acts" style="margin-bottom:6px"><button class="btn" id="qa">全選</button><button class="btn" id="qz0">全不選</button></div><div class="chk" id="qchk">${ds.map((d,i)=>`<label class="ck"><input type="checkbox" data-d="${i}" ${(!qz.sel||qz.sel.has(d))?'checked':''}><span>${esc(d)}</span><small>${cnt[d]||0}</small></label>`).join('')}</div><p class="st" id="qinfo"></p><button class="btn pri" id="qgo">開始測驗</button><button class="btn" id="qwb" style="margin-top:8px;width:100%">錯題回顧（${wbList().length}）</button></div>`;
   $('#qt').value=qz.type;$('#qn').value=qz.n;$('#qm').value=qz.marked||'';updQ();return;
  }
  if(qz.i>=qz.qs.length){
@@ -479,7 +490,12 @@ function renderQuiz(){
 }
 $('#v3').onclick=e=>{
  const t=e.target,o=t.closest('[data-o]');
- if(t.closest('#qgo')){qz.type=$('#qt').value;qz.n=+$('#qn').value;startQuiz()}
+ if(t.closest('#qgo')){qz.type=$('#qt').value;qz.n=+$('#qn').value;qz.rev=false;startQuiz()}
+ else if(t.closest('#qwb')){qz.type=$('#qt').value;qz.n=+$('#qn').value;qz.view='wb';wbArm=false;renderQuiz()}
+ else if(t.closest('[data-wp]')){const c=cards.find(x=>x.id==t.closest('[data-wp]').dataset.wp);if(c)play(c.id,c.f)}
+ else if(t.closest('[data-wr]')){delete wrongBook[t.closest('[data-wr]').dataset.wr];saveWrong();renderQuiz()}
+ else if(t.closest('#qwrt')){const l=wbList();if(l.length<1)return;qz.view='';qz.rev=true;startQuiz(shuffle(l.slice()))}
+ else if(t.closest('#qwc')){if(!wbArm){wbArm=true;renderQuiz();return}wbArm=false;wrongBook={};saveWrong();renderQuiz()}
  else if(o)pickOpt(+o.dataset.o);
  else if(t.closest('#qp')){const c=qz.qs[qz.i].c;play(c.id,c.f)}
  else if(t.closest('#qnx')){qz.i++;qz.pick=null;renderQuiz();autoPlay()}
@@ -488,7 +504,7 @@ $('#v3').onclick=e=>{
  else if(t.closest('#qmw'))markWrong();
  else if(t.closest('#qa')){qz.sel=null;renderQuiz()}
  else if(t.closest('#qz0')){qz.sel=new Set();renderQuiz()}
- else if(t.closest('#qback')){qz.on=false;renderQuiz()}
+ else if(t.closest('#qback')){qz.on=false;qz.view='';qz.rev=false;wbArm=false;renderQuiz()}
 };
 document.addEventListener('keydown',e=>{
  if(tab!==3||!qz.on||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
