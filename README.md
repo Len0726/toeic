@@ -1,2 +1,2 @@
-# toei
+# toeic
 TOEIC Vocabulary Flashcard
