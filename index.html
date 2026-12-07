@@ -201,7 +201,7 @@ const get=(s,k)=>db?new Promise(ok=>{try{const r=db.transaction(s).objectStore(s
 const getAudio=async id=>mem[id]||await get('audio',id);
 const dropUrl=id=>{if(urls[id]){URL.revokeObjectURL(urls[id]);delete urls[id]}delete bufs[id]};
 const resetAudio=()=>{Object.keys(urls).forEach(dropUrl);bufs={}};
-let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)};
+let toastT;const toast=(m,ms)=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),ms||2600)};
 const isU=c=>c.id>1e6;
 const sortC=()=>cards.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:isU(a)!==isU(b)?(isU(a)?-1:1):isU(a)?b.id-a.id:a.id-b.id);
 async function seed(){
@@ -555,7 +555,7 @@ async function cloudBk(){
  }catch(e){if(e&&e.name==='AbortError')return}
  await save(name,data);
 }
-async function save(filename,data){const d=window.claude&&await claude.use('downloads').catch(()=>null);if(!d){try{const bl=new Blob([data],{type:filename.endsWith('.csv')?'text/csv':'application/json'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download=filename;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);markBk(filename);toast('已下載檔案')}catch(e){toast('無法下載檔案')}return}try{await d.save({filename,data});markBk(filename);toast('已準備好檔案')}catch(e){if(e&&e.code!=='declined')toast('無法儲存檔案')}}
+async function save(filename,data){const d=window.claude&&await claude.use('downloads').catch(()=>null);if(!d){try{const bl=new Blob([data],{type:filename.endsWith('.csv')?'text/csv':'application/json'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download=filename;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);toast('已送出下載。若下載記錄沒有檔案，代表此視窗擋住下載，請改用「備份到雲端」或用瀏覽器獨立分頁開啟',6000)}catch(e){toast('無法下載檔案')}return}try{await d.save({filename,data});markBk(filename);toast('已準備好檔案')}catch(e){if(e&&e.code!=='declined')toast('無法儲存檔案')}}
 $('#cb').onclick=cloudBk;
 $('#xc').onclick=()=>{const e=s=>'"'+String(s).replace(/"/g,'""')+'"';save('toeic-cards.csv','\ufeff'+'單字,解釋,例句,主題,有語音,標註\n'+cards.map(c=>[e(c.f),e(c.b),e(c.ex||''),e(c.d),c.a?'是':'否',c.m?'是':'否'].join(',')).join('\n'))};
 $('#ij').onclick=()=>$('#fj').click();
