@@ -360,6 +360,11 @@ function gpick(g){
  return todo.concat(done).slice(0,10);
 }
 const saveGai=()=>lsSet('gai',gai),saveFlag=()=>lsSet('gflag',gflag);
+let gwarm=false;
+const gwrongs=()=>{const o=[];GR.forEach(g=>gpool(g).forEach((q,i)=>{if(gok(g,i)&&gram[g.id+i]===0)o.push([g.id,i])}));return o};
+const gent=e=>{const g=GR.find(x=>x.id===e[0]);return{g,q:gpool(g)[e[1]]}};
+const gcur=()=>{if(gst.v==='wq'){const e=gst.qs[gst.qi];return{key:e[0]+e[1],q:gent(e).q}}const g=GR.find(x=>x.id===gst.id);return{key:g.id+gst.qs[gst.qi],q:gpool(g)[gst.qs[gst.qi]]}};
+const gqHtml=(q,pk,head,back,last)=>`<button class="gb" data-gb="${back}">${head[0]}</button><div class="st" style="text-align:left">${head[1]}</div><div class="gq">${esc(q.s).replace('____','<b>＿＿＿＿</b>')}</div>${q.o.map((o,i)=>`<button class="gopt ${pk===null?'':i===q.a?'ok':i===pk?'no':''}" data-go="${i}" ${pk===null?'':'disabled'}>(${'ABCD'[i]}) ${esc(o)}</button>`).join('')}${pk===null?'':`<div class="gbox"><b>${pk===q.a?'答對了！':'答錯了，正確答案是 ('+'ABCD'[q.a]+') '+esc(q.o[q.a])}</b><br>${esc(q.e)}</div><button class="btn pri" data-gn="1" style="width:100%">${last?'看結果':'下一題'}</button><button class="btn" data-gf="1" style="width:100%;margin-top:8px">回報這題有問題</button>`}`;
 async function gInitSample(){try{if(window.claude&&claude.use){const f=await claude.use('sample');if(f){gsample=f;if(gst.v==='topic')renderGrammar()}}}catch(e){}}
 const gvalid=q=>q&&typeof q.s==='string'&&q.s.split('____').length===2&&Array.isArray(q.o)&&q.o.length===4&&q.o.every(o=>typeof o==='string'&&o.trim())&&new Set(q.o.map(o=>o.trim().toLowerCase())).size===4&&Number.isInteger(q.a)&&q.a>=0&&q.a<4&&typeof q.e==='string'&&q.e.trim();
 async function gGen(g){
@@ -389,8 +394,23 @@ const gcopyFlag=async()=>{
 };
 function renderGrammar(){
  const v=$('#v4'),g=GR.find(x=>x.id===gst.id);
+ if(gst.v==='wb'){
+  const l=gwrongs();
+  v.innerHTML=`<button class="gb" data-gb="list">← 回到文法列表</button><div class="w" style="font-size:1.3rem;margin-bottom:6px">文法錯題集</div><p class="st" style="text-align:left">共 ${l.length} 題答錯過的文法題，重考時答對就會移出。</p>${l.length?`<ul>${l.map(e=>{const {g,q}=gent(e);return `<li class="row" style="grid-template-columns:1fr auto"><div><div class="m" style="color:var(--rec)">${esc(g.t)}</div><div class="w" style="font-size:1rem">${esc(q.s).replace('____','<b>'+esc(q.o[q.a])+'</b>')}</div><div class="ex">${esc(q.e)}</div></div><div class="acts" style="flex-direction:column"><button class="btn" data-gwt="${g.id}">看講解</button><button class="btn" data-gwr="${g.id}|${e[1]}">移出</button></div></li>`}).join('')}</ul>`:'<p class="st">目前沒有錯題，繼續保持！</p>'}<div class="acts" style="margin-top:14px">${l.length?'<button class="btn pri" data-gwq="1">重考錯題（每回 10 題）</button>':''}${l.length?`<button class="btn" data-gwc="1">${gwarm?'再按一次確認清空':'清空錯題集'}</button>`:''}</div>`;
+  return;
+ }
+ if(gst.v==='wq'){
+  if(gst.qi>=gst.qs.length){
+   const left=gwrongs().length;
+   v.innerHTML=`<button class="gb" data-gb="wb">← 回到錯題集</button><div class="sc" style="cursor:default;min-height:200px"><div><div class="w">${gst.sc} / ${gst.qs.length}</div><div class="m" style="margin-top:10px">${left?'錯題集還剩 '+left+' 題':'錯題集已清空，太棒了！'}</div></div></div><div class="ctl">${left?'<button class="btn pri" data-gwq="1" style="grid-column:span 3">再重考 10 題</button>':''}<button class="btn" data-gb="wb" style="grid-column:span 3">回到錯題集</button></div>`;
+   return;
+  }
+  const c=gent(gst.qs[gst.qi]);
+  v.innerHTML=gqHtml(c.q,gst.pick,['← 回到錯題集','第 '+(gst.qi+1)+' / '+gst.qs.length+' 題（錯題重考）・'+esc(c.g.t)],'wb',gst.qi+1>=gst.qs.length);
+  return;
+ }
  if(gst.v==='list'||!g){
-  v.innerHTML='<p class="st" style="text-align:left;margin:0 0 10px">多益 Part 5、6 最常考的文法點，共 '+GR.length+' 個主題，由簡單到困難排序；每回練習抽 10 題，答對的題目會輪替出新題。</p>'+GR.map((x,i)=>(i%20===0?`<h3 style="margin:16px 0 8px">${['入門','基礎','進階','高階','挑戰'][i/20]}（${i+1}–${i+20}）</h3>`:'')+`<button class="gc" data-g="${x.id}"><div class="gt">${i+1}. ${esc(x.t)}</div><div class="gs">${esc(x.sum)}</div><div class="gp">練習：答對 ${gdone(x)} / ${gtot(x)}</div></button>`).join('');
+  v.innerHTML='<button class="btn pri" data-gwb="1" style="width:100%;margin-bottom:10px">文法錯題集（'+gwrongs().length+'）</button><p class="st" style="text-align:left;margin:0 0 10px">多益 Part 5、6 最常考的文法點，共 '+GR.length+' 個主題，由簡單到困難排序；每回練習抽 10 題，答對的題目會輪替出新題。</p>'+GR.map((x,i)=>(i%20===0?`<h3 style="margin:16px 0 8px">${['入門','基礎','進階','高階','挑戰'][i/20]}（${i+1}–${i+20}）</h3>`:'')+`<button class="gc" data-g="${x.id}"><div class="gt">${i+1}. ${esc(x.t)}</div><div class="gs">${esc(x.sum)}</div><div class="gp">練習：答對 ${gdone(x)} / ${gtot(x)}</div></button>`).join('');
   return;
  }
  if(gst.v==='topic'){
@@ -412,14 +432,19 @@ $('#v4').onclick=e=>{
  if(b=t.closest('[data-gr]')){const g=GR.find(x=>x.id===b.dataset.gr);if(!confirm('清除「'+g.t+'」的答題紀錄？（AI 新題與回報紀錄會保留）'))return;gpool(g).forEach((q,i)=>delete gram[g.id+i]);saveGram();gmsg=''}
  else if(b=t.closest('[data-gen]')){gGen(GR.find(x=>x.id===b.dataset.gen));return}
  else if(t.closest('[data-gcp]')){gcopyFlag();return}
- else if(t.closest('[data-gf]')){const g=GR.find(x=>x.id===gst.id);gflag[g.id+gst.qs[gst.qi]]=1;saveFlag();toast('已回報，這題之後不會再出現');gst.qi++;gst.pick=null}
+ else if(t.closest('[data-gwb]')){gst={v:'wb',id:'',qi:0,pick:null,sc:0,qs:[]};gwarm=false}
+ else if(b=t.closest('[data-gwt]')){gst={v:'topic',id:b.dataset.gwt,qi:0,pick:null,sc:0,qs:[]};gmsg=''}
+ else if(b=t.closest('[data-gwr]')){const p=b.dataset.gwr.split('|');delete gram[p[0]+p[1]];saveGram()}
+ else if(t.closest('[data-gwc]')){if(!gwarm){gwarm=true}else{gwrongs().forEach(e=>delete gram[e[0]+e[1]]);saveGram();gwarm=false}}
+ else if(t.closest('[data-gwq]')){const l=gshuf(gwrongs()).slice(0,10);if(!l.length)return;gst={v:'wq',id:'',qi:0,pick:null,sc:0,qs:l};gwarm=false}
+ else if(t.closest('[data-gf]')){gflag[gcur().key]=1;saveFlag();toast('已回報，這題之後不會再出現');gst.qi++;gst.pick=null}
  else if(b=t.closest('[data-g]')){gst={v:'topic',id:b.dataset.g,qi:0,pick:null,sc:0,qs:[]};gmsg=''}
- else if(b=t.closest('[data-gb]')){gst.v=b.dataset.gb;gst.pick=null}
+ else if(b=t.closest('[data-gb]')){gst.v=b.dataset.gb;gst.pick=null;gwarm=false}
  else if(b=t.closest('[data-gq]')){const g=GR.find(x=>x.id===b.dataset.gq);gst={v:'quiz',id:g.id,qi:0,pick:null,sc:0,qs:gpick(g)}}
- else if(b=t.closest('[data-go]')){if(gst.pick!==null)return;const g=GR.find(x=>x.id===gst.id),k=+b.dataset.go,ok=k===gpool(g)[gst.qs[gst.qi]].a;gst.pick=k;if(ok)gst.sc++;gram[g.id+gst.qs[gst.qi]]=ok?1:0;saveGram()}
+ else if(b=t.closest('[data-go]')){if(gst.pick!==null)return;const c=gcur(),k=+b.dataset.go,ok=k===c.q.a;gst.pick=k;if(ok)gst.sc++;gram[c.key]=ok?1:0;saveGram()}
  else if(t.closest('[data-gn]')){gst.qi++;gst.pick=null}
  else return;
- renderGrammar();document.querySelector('.tabs').scrollIntoView({block:'start'});
+ renderGrammar();if(!t.closest('[data-gwr],[data-gwc]'))document.querySelector('.tabs').scrollIntoView({block:'start'});
 };
 const INT=[1,1,3,7,14,30],NEWCAP=20;
 const dayNum=()=>{const d=new Date();return Math.floor((d.getTime()-d.getTimezoneOffset()*6e4)/864e5)};
