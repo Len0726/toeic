@@ -22,6 +22,10 @@ option,optgroup{background:var(--sf);color:var(--ink)}
 .btn.pri{background:var(--ac);border-color:var(--ac);color:var(--on)}
 .btn.rec.on{background:var(--rec);border-color:var(--rec);color:#fff}
 .btn.danger{color:var(--rec);border-color:var(--rec)}
+.rg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}
+.rb{font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:10px 2px;min-height:60px;border-radius:10px;border:1px solid var(--line);background:var(--sf);color:var(--ink);cursor:pointer}
+.rb b{font-weight:600}.rb small{display:block;opacity:.8;font-size:.78rem}
+.rb.r1{color:var(--rec);border-color:var(--rec)}.rb.r3{background:var(--ac);border-color:var(--ac);color:var(--on)}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:8px}
 .tabs button{font:inherit;font-weight:500;background:none;border:0;border-bottom:3px solid transparent;color:var(--mute);padding:8px 10px;cursor:pointer}
@@ -458,19 +462,51 @@ function srsLists(){
  return{due,fresh,today,nt};
 }
 function buildQueue(){const L=srsLists();sr.q=[...L.due,...L.fresh].map(c=>c.id);sr.f=false;sr.sig=srsSig()}
+/* FSRS-5 (default parameters), day granularity */
+const FW=[0.40255,1.18385,3.173,15.69105,7.1949,0.5345,1.4604,0.0046,1.54575,0.1192,1.01925,1.9395,0.11,0.29605,2.2698,0.2315,2.9898,0.51655,0.6621],FF=19/81,FDC=-0.5;
+const fcl=(x,a,b)=>Math.min(b,Math.max(a,x)),fR=(t,s)=>Math.pow(1+FF*t/s,FDC),fD0=g=>fcl(FW[4]-Math.exp(FW[5]*(g-1))+1,1,10);
+const fIv=s=>Math.max(1,Math.round(s));
+const fBk=s=>s<2?0:s<5?1:s<10?2:s<20?3:s<40?4:5;
+function fEns(e){
+ if(!e)return null;
+ if(e.s==null){const iv=Math.max(1,INT[e.b||0]||1);return{...e,s:iv,d:5,l:(e.due||dayNum())-iv}}
+ return e;
+}
+function fPrev(e0,today){
+ const e=fEns(e0),out={};
+ for(let g=1;g<=4;g++){
+  let s,d;
+  if(!e){s=Math.max(0.1,FW[g-1]);d=fD0(g)}
+  else{
+   const t=Math.max(0,today-e.l),r=fR(t,e.s);
+   d=fcl(FW[7]*fD0(4)+(1-FW[7])*(e.d-FW[6]*(g-3)*(10-e.d)/9),1,10);
+   if(t===0){s=e.s*Math.exp(FW[17]*(g-3+FW[18]));if(g>=3)s=Math.max(s,e.s)}
+   else if(g===1)s=Math.min(e.s,fcl(FW[11]*Math.pow(e.d,-FW[12])*(Math.pow(e.s+1,FW[13])-1)*Math.exp((1-r)*FW[14]),0.1,100))
+   else s=e.s*(1+Math.exp(FW[8])*(11-e.d)*Math.pow(e.s,-FW[9])*(Math.exp((1-r)*FW[10])-1)*(g===2?FW[15]:1)*(g===4?FW[16]:1));
+   s=fcl(s,0.1,36500);
+  }
+  out[g]={s,d,iv:g===1?1:fIv(s)};
+ }
+ out[2].iv=Math.min(out[2].iv,out[3].iv);out[3].iv=Math.max(out[3].iv,out[2].iv+1);out[4].iv=Math.max(out[4].iv,out[3].iv+1);
+ return out;
+}
+function fApply(id,g,today){
+ const o=fPrev(srs[id],today)[g],e=fEns(srs[id])||{n:0};
+ srs[id]={...e,s:o.s,d:o.d,l:today,due:today+o.iv,b:fBk(o.s),n:(e.n||0)+1,t:Date.now()};
+}
+const fFmt=d=>d<30?d+' 天':d<365?Math.round(d/30)+' 個月':(d/365).toFixed(1)+' 年';
 function srsQuiz(id,ok){
- const today=dayNum();let e=srs[id];
- if(!ok){e=e||{b:0,n:0};e.b=0;e.due=today+1;e.n++;e.t=Date.now();srs[id]=e}
- else if(e&&e.due<=today){e.b=Math.min(e.b+1,5);e.due=today+INT[e.b];e.n++;e.t=Date.now()}
+ const today=dayNum(),e=srs[id];
+ if(!ok)fApply(id,1,today);
+ else if(e&&e.due<=today)fApply(id,3,today);
  else return;
  saveSrs();sr.sig='';
 }
-function rate(ok){
- const id=sr.q[0];if(!id)return;const today=dayNum();let e=srs[id];const isNew=!e;e=e||{b:0,n:0};
- if(ok){e.b=Math.min(e.b+1,5);e.due=today+INT[e.b]}else{e.b=0;e.due=today+1}
- e.n++;e.t=Date.now();srs[id]=e;
+function rate(g){
+ const id=sr.q[0];if(!id)return;const today=dayNum(),isNew=!srs[id];
+ fApply(id,g,today);
  if(isNew){const n=newToday();n.n++;lsSet('srsNew',n)}
- saveSrs();sr.q.shift();if(!ok)sr.q.push(id);sr.f=false;renderStudy();
+ saveSrs();sr.q.shift();if(g===1)sr.q.push(id);sr.f=false;renderStudy();const c0=$('#sc');if(c0)c0.scrollIntoView({block:'nearest'});
 }
 function modeBar(){
  let lab='今日複習';
@@ -487,8 +523,8 @@ function renderSrs(){
   $('#v2').innerHTML=modeBar()+`<div class="sc" style="cursor:default"><div><div class="w">今天複習完成 🎉</div><div class="m" style="margin-top:14px">明天要複習：${tm} 張<br>已開始學習：${learned} 個單字</div></div></div><div class="ctl"><button class="btn pri" id="srmore" style="grid-column:span 6">再多學 10 個新字</button></div>`;
   return;
  }
- const e=srs[c.id],nb=Math.min((e?e.b:0)+1,5),days=INT[nb];
- $('#v2').innerHTML=modeBar()+info+`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${e?'':'<small style="display:block;margin-top:4px">新字</small>'}${sr.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small style="display:block;margin-top:14px">點一下翻面，再選「會」或「不會」</small>'}</div></div>${sr.f?`<div class="ctl"><button class="btn" id="srno" style="grid-column:span 3">不會・明天再看</button><button class="btn pri" id="srok" style="grid-column:span 3">會・${days} 天後</button></div>`:''}<div class="ctl"><button class="ic" id="sp" aria-label="播放">${SPK}</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
+ const e=srs[c.id],pv=fPrev(e,L.today);
+ $('#v2').innerHTML=modeBar()+info+`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${e?'':'<small style="display:block;margin-top:4px">新字</small>'}${sr.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small style="display:block;margin-top:14px">點一下翻面，再選記得的程度</small>'}</div></div>${sr.f?`<div class="rg">${[['忘記',1],['吃力',2],['記得',3],['簡單',4]].map(x=>`<button class="rb r${x[1]}" data-r="${x[1]}"><b>${x[0]}</b><small>${fFmt(pv[x[1]].iv)}</small></button>`).join('')}</div>`:''}<div class="ctl"><button class="ic" id="sp" aria-label="播放">${SPK}</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
 }
 function renderStudy(){
  if(smode==='srs')return renderSrs();
@@ -498,7 +534,7 @@ function renderStudy(){
  $('#v2').innerHTML=modeBar()+`<div class="sc" id="sc" tabindex="0" role="button" aria-label="翻面"><div><div class="w">${esc(c.f)}</div>${st.f?`<div class="m" style="margin-top:14px">${esc(c.b)}</div>${c.ex?`<div class="ex">${exFmt(c)}</div>`:''}`:'<small>點一下翻面看解釋和例句</small>'}</div></div><div class="ctl"><span class="st">${st.i+1} / ${st.o.length}</span><button class="btn" id="pr">上一張</button><button class="ic " id="sp" aria-label="播放">${SPK}</button><button class="btn pri" id="nx">下一張</button><button class="btn" id="sh">打亂</button><button class="btn" id="smk">${c.m?'★ 已標註':'☆ 標註'}</button><button class="btn" id="sed">編輯</button></div>`;
 }
 const go=d=>{if(!st.o.length)return;st.i=(st.i+d+st.o.length)%st.o.length;st.f=false;renderStudy()};
-const flip=()=>{if(smode==='srs'){sr.f=!sr.f;renderStudy();$('#sc')&&$('#sc').focus();return}st.f=!st.f;renderStudy();$('#sc')&&$('#sc').focus()};
+const flip=()=>{if(smode==='srs'){sr.f=!sr.f;renderStudy();$('#sc')&&$('#sc').focus({preventScroll:true});const r=document.querySelector('.rg');if(r)r.scrollIntoView({block:'nearest'});return}st.f=!st.f;renderStudy();$('#sc')&&$('#sc').focus()};
 function setTab(n){tab=n;if(n===2){const ids=new Set(cards.map(c=>c.id));if(st.sig!==sig()||!st.o.length||st.o.some(id=>!ids.has(id)))startStudy(false);else if(st.i>=st.o.length)st.i=0}render()}
 $('#t1').onclick=()=>setTab(1);$('#t2').onclick=()=>setTab(2);$('#t3').onclick=()=>setTab(3);$('#t4').onclick=()=>setTab(4);
 $('#q').oninput=e=>{q=e.target.value;shown=pageSize;if(tab===2)startStudy(false);render()};
@@ -508,10 +544,10 @@ $('#pg').onchange=e=>{pageSize=+e.target.value;shown=pageSize;render()};
 $('#list').onclick=e=>{const p=e.target.closest('[data-p]'),d=e.target.closest('[data-e]'),k=e.target.closest('[data-k]');const rw=e.target.closest('.row[data-id]');if(rw)setPos('b',+rw.dataset.id);if(p){const c=cards.find(x=>x.id==p.dataset.p);play(c.id,c.f)}else if(d)openEdit(+d.dataset.e);else if(k)toggleMark(+k.dataset.k)};
 $('#v2').onclick=e=>{const c=cards.find(x=>x.id===(smode==='srs'?sr.q[0]:st.o[st.i]));
  const sm=e.target.closest('[data-sm]');if(sm){smode=sm.dataset.sm;lsSet('smode',smode);if(smode==='srs')buildQueue();renderStudy();return}
- if(e.target.closest('#srok')){rate(true);return}if(e.target.closest('#srno')){rate(false);return}
+ const rb=e.target.closest('[data-r]');if(rb){rate(+rb.dataset.r);return}
  if(e.target.closest('#srmore')){const n=newToday();n.x+=10;lsSet('srsNew',n);buildQueue();renderStudy();return}
  if(e.target.closest('#pr'))go(-1);else if(e.target.closest('#nx'))go(1);else if(e.target.closest('#sh')){startStudy(true);renderStudy()}else if(e.target.closest('#sp')){if(c)play(c.id,c.f)}else if(e.target.closest('#smk')){if(c)toggleMark(c.id)}else if(e.target.closest('#sed')){if(c)openEdit(c.id)}else if(e.target.closest('#sc'))flip()};
-document.addEventListener('keydown',e=>{if(tab!==2||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(smode!=='srs'&&e.key==='ArrowRight')go(1);else if(smode!=='srs'&&e.key==='ArrowLeft')go(-1);else if(e.key===' '&&!e.target.closest('button')){e.preventDefault();flip()}});
+document.addEventListener('keydown',e=>{if(tab!==2||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(smode!=='srs'&&e.key==='ArrowRight')go(1);else if(smode!=='srs'&&e.key==='ArrowLeft')go(-1);else if(smode==='srs'&&sr.f&&'1234'.includes(e.key)&&e.key){rate(+e.key)}else if(e.key===' '&&!e.target.closest('button')){e.preventDefault();flip()}});
 /* edit dialog */
 function updAud(){
  const has=pend instanceof Blob||(pend===undefined&&cur&&cur.a);
