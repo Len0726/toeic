@@ -25,7 +25,10 @@ option,optgroup{background:var(--sf);color:var(--ink)}
 .rg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}
 .rb{font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:10px 2px;min-height:60px;border-radius:10px;border:1px solid var(--line);background:var(--sf);color:var(--ink);cursor:pointer}
 .rb b{font-weight:600}.rb small{display:block;opacity:.8;font-size:.78rem}
-.rb.r1{color:var(--rec);border-color:var(--rec)}.rb.r3{background:var(--ac);border-color:var(--ac);color:var(--on)}
+.rb.r1{color:var(--rec);border-color:var(--rec);background:var(--sf)}
+.rb.r3{color:var(--ac);border-color:var(--ac);background:var(--sf)}
+@supports(background:color-mix(in srgb,red 10%,white)){.rb.r1{background:color-mix(in srgb,var(--rec) 14%,var(--sf));border-color:color-mix(in srgb,var(--rec) 45%,var(--sf))}.rb.r3{background:color-mix(in srgb,var(--ac) 18%,var(--sf));border-color:color-mix(in srgb,var(--ac) 60%,var(--sf))}}
+.rb.r1 b{color:var(--rec)}.rb.r3 b{color:var(--ac)}.rb small{color:var(--mut,inherit)}
 :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:8px}
 .tabs button{font:inherit;font-weight:500;background:none;border:0;border-bottom:3px solid transparent;color:var(--mute);padding:8px 10px;cursor:pointer}
